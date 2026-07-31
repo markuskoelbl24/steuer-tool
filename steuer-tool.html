@@ -410,7 +410,9 @@ input[type=date]{-webkit-appearance:none;appearance:none;}
       <div class="list-head" style="align-items:center;gap:10px;">
         <div class="section-title" style="margin:0;cursor:pointer;user-select:none;" onclick="offenToggle()" title="Ein-/ausklappen"><span id="offen-caret" style="display:inline-block;width:0.9em;font-size:11px;">▾</span> Offene Rechnungen <span id="offen-count" style="color:var(--txt-3);font-weight:400;font-size:12px;"></span><span style="color:var(--txt-3);font-weight:400;font-size:12px;">· erwartete Zahlungseingänge</span></div>
         <label class="expand-toggle" style="color:var(--accent);font-weight:600;cursor:pointer;margin:0;white-space:nowrap;">⤴ Rechnungen importieren<input type="file" accept="application/json,.json" style="display:none" onchange="importRechnungen(this)"></label>
+        <label class="expand-toggle" style="color:var(--accent);font-weight:600;cursor:pointer;margin:0;white-space:nowrap;" title="Kontoauszug (CSV aus dem Online-Banking) einlesen — findet die bezahlten Rechnungen und füllt das Eingangsdatum vor. Die Datei bleibt lokal, es wird nichts hochgeladen und nichts gespeichert.">⤴ Kontoauszug abgleichen<input type="file" accept=".csv,text/csv" style="display:none" onchange="matchZahlungen(this)"></label>
       </div>
+      <div id="offen-match" style="margin-bottom:6px;"></div>
       <div id="offen-list"></div>
       <div id="offen-undo" style="margin-top:8px;"></div>
     </div>
@@ -483,7 +485,9 @@ input[type=date]{-webkit-appearance:none;appearance:none;}
               <button class="filter-btn" data-f="aus" onclick="setFilter('aus')">Ausgaben</button>
             </div>
             <input type="search" id="ea-search" placeholder="🔍 Suchen…" autocomplete="off" oninput="setSearch(this.value)" style="max-width:190px;font-size:14px;padding:7px 11px;">
+            <label class="expand-toggle" style="color:var(--accent);font-weight:600;cursor:pointer;margin:0;white-space:nowrap;" title="Geprüfte Belege aus der Prüfliste einlesen — fügt nur hinzu, ersetzt nichts. Schon vorhandene Beleg-Nummern werden übersprungen.">⤴ Belege importieren<input type="file" accept="application/json,.json" style="display:none" onchange="importBelege(this)"></label>
           </div>
+          <div id="belege-undo" style="margin-bottom:8px;"></div>
           <div id="ea-list"></div>
         </div>
       </div>
@@ -530,7 +534,11 @@ input[type=date]{-webkit-appearance:none;appearance:none;}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:0.5rem;">
         <button type="button" class="btn-ghost" tabindex="-1" onclick="openMaps()">🗺️ km in Maps nachsehen</button>
       </div>
-      <div class="form-row"><label>Gefahrene km (<span id="f-km-satz">0,30</span> €/km)</label><input type="text" inputmode="decimal" id="f-km" placeholder="160" oninput="calcFahrt()"></div>
+      <div class="row-nb">
+        <div class="form-row"><label>Gefahrene km</label><input type="text" inputmode="decimal" id="f-km" placeholder="160" oninput="calcFahrt()"></div>
+        <div class="form-row"><label>€/km</label><input type="text" inputmode="decimal" id="f-satz" placeholder="0,30" oninput="calcFahrt()" onblur="fmtSatz()" title="Nur ausfüllen, wenn für diese Fahrt ein anderer Satz gilt — z. B. 0,10 €, wenn der Veranstalter 0,20 €/km erstattet hat. Leer = Standardsatz (Anzeige im Platzhalter)."></div>
+      </div>
+      <div class="hint" id="f-satz-hint" style="margin:-2px 0 8px;">Standard <span id="f-km-satz">0,30</span> €/km. Wurde ein Teil erstattet, hier nur die Differenz eintragen — bei 0,20 € Erstattung also <b>0,10</b>.</div>
 
       <div class="form-row"><label>Art der Reise (Verpflegung)</label>
         <div class="seg" id="seg-trip" style="margin-bottom:0;">
@@ -1919,9 +1927,18 @@ function addCarAfaBeleg(){
   kfzData[currentYear]=d; saveKfz();
   renderKfzBelege(); fillKfzResults(); calcFahrt(); toast('Auto-AfA als Beleg übernommen');
 }
+/* Satz für DIESE Fahrt: eingetragener Wert schlägt den Standardsatz.
+   Anwendungsfall: Erstattung durch den Veranstalter — dann nur die Differenz
+   ansetzen (0,30 abzüglich 0,20 erstattet = 0,10 €/km). */
+function fahrtSatz(){
+  const el=document.getElementById('f-satz');
+  const v=el?num(el.value):0;
+  return v>0 ? v : activeSatz(currentYear);
+}
+function fmtSatz(){ const el=document.getElementById('f-satz'); if(el&&el.value.trim()){ const v=num(el.value); el.value = v>0?deNum(v):''; } }
 function calcFahrt(){
   const km=num(document.getElementById('f-km').value);
-  const satz=activeSatz(currentYear);
+  const satz=fahrtSatz();
   const park=num(document.getElementById('f-park').value);
   const zug=num(document.getElementById('f-zug').value);
   const verpfl=num(document.getElementById('f-verpfl-ein').value);   // tatsächlich angesetzte Verpflegung (Vorschlag oder manuell)
@@ -1934,19 +1951,22 @@ function addFahrt(){
   let rueckort=document.getElementById('f-rueckort').value.trim();
   const zweck=document.getElementById('f-zweck').value.trim();
   const km=num(document.getElementById('f-km').value);
-  const satz=activeSatz(currentYear);
+  const satz=fahrtSatz();
   const park=num(document.getElementById('f-park').value);
   const zug=num(document.getElementById('f-zug').value);
   const pObj=pauschalValue(), pausch=num(document.getElementById('f-verpfl-ein').value);   // angesetzte Verpflegung (Vorschlag oder manuell überschrieben)
   const enddatum=document.getElementById('f-enddatum').value;
   const _ab=document.getElementById('f-ab').value.trim(), _rk=document.getElementById('f-rueck').value.trim();
   const abUhr=_ab!==''?+_ab:null, rueckUhr=_rk!==''?+_rk:null;
-  if(!datum||!start||!ziel||!zweck||!km){ toast('Datum, Start, Ziel, Zweck und km nötig',true); return; }
+  if(!datum||!start||!ziel||!zweck){ toast('Datum, Start, Ziel und Zweck nötig',true); return; }
+  /* 0 km ist erlaubt: Fahrtkosten erstattet, aber Verpflegungspauschale bleibt absetzbar.
+     Ganz leere Fahrten (nichts absetzbar) verhindern wir weiterhin. */
+  if(km<=0 && (pausch+park+zug)<=0){ toast('Ohne km brauchst du Verpflegung, Parken oder Zug',true); return; }
   if(curTrip==='mehr' && (!enddatum || pObj.days<2)){ toast('Mehrtägig: gültiges Rückkehr-Datum nötig',true); return; }
-  if(kfzData[currentYear] && kfzData[currentYear].method==='einzel' && satz<=0){ toast('Einzelnachweis: erst Kfz-Kosten + km-Stand erfassen',true); return; }
+  if(km>0 && kfzData[currentYear] && kfzData[currentYear].method==='einzel' && satz<=0){ toast('Einzelnachweis: erst Kfz-Kosten + km-Stand erfassen',true); return; }
   if(!rueckort) rueckort=start;
   const stops=collectStops();
-  routeKm[routeKeyFrom(start,ziel,rueckort,stops)]=km; saveRouteKm();
+  if(km>0){ routeKm[routeKeyFrom(start,ziel,rueckort,stops)]=km; saveRouteKm(); }   // 0 nicht ins Routen-Gedächtnis
   const route=[start,ziel].concat(stops).concat(rueckort?[rueckort]:[]).join(' → ');
   const kmgeld=km*satz+park+zug+pausch;
   const rec={datum,enddatum,route,start,ziel,stops,rueckort,zweck,km,satz,park,zug,pausch,mehr:curTrip==='mehr',tage:pObj.days||1,anreiseNacht:!!pObj.bA,heimMitternacht:!!pObj.bH,abUhr,rueckUhr,anlage:curFahrtAnlage,kmgeld,updated:Date.now()};
@@ -1971,6 +1991,9 @@ function editFahrt(id){
   document.getElementById('f-rueckort').value=f.rueckort||'';
   setStops(f.stops||[]);
   document.getElementById('f-km').value=f.km!=null?String(f.km).replace('.',','):'';
+  /* abweichenden €/km-Satz zurückschreiben; entspricht er dem Standard, bleibt das Feld leer */
+  { const se=document.getElementById('f-satz');
+    if(se) se.value = (f.satz!=null && Math.abs(f.satz-activeSatz(currentYear))>0.0001) ? deNum(f.satz) : ''; }
   document.getElementById('f-park').value=deNum(f.park||0);
   document.getElementById('f-zug').value=deNum(f.zug||0);
   setFahrtAnlage(f.anlage||'selbst'); fahrtAnlageManual=true;   // beim Bearbeiten die gespeicherte S/A-Wahl nicht automatisch überschreiben
@@ -2000,7 +2023,7 @@ function toggleFahrtAnlage(id){
 }
 function clearFahrtFields(full){
   verpflManual=false; fahrtAnlageManual=false; hideZweckSugg();
-  ['f-ziel','f-zweck','f-km','f-ab','f-rueck','f-enddatum'].forEach(id=>document.getElementById(id).value='');
+  ['f-ziel','f-zweck','f-km','f-satz','f-ab','f-rueck','f-enddatum'].forEach(id=>document.getElementById(id).value='');
   clearStops();
   document.getElementById('f-park').value='0'; document.getElementById('f-zug').value='0';
   document.getElementById('f-anreise-nacht').checked=false; document.getElementById('f-heim-mitternacht').checked=false;
@@ -2233,6 +2256,7 @@ function renderFahrten(){
     const rows=items.map(f=>{
       const isL=f.anlage==='angestellt';
       const meta=[];
+      if(f.satz!=null && Math.abs(f.satz-pauschSatz(currentYear))>0.0001) meta.push(deNum(f.satz)+' €/km');   // abweichender Satz (z. B. Erstattung)
       if(f.pausch>0&&f.abUhr!=null&&f.rueckUhr!=null) meta.push(f.abUhr+'–'+f.rueckUhr+' Uhr');
       if(f.pausch>0) meta.push('Verpfl. '+fmt(f.pausch)+(f.mehr?(' ('+f.tage+' T.)'):''));
       if(f.park>0) meta.push('Park '+fmt(f.park));
@@ -2367,6 +2391,85 @@ function offenToggle(){
   store.set('steuer_offen_collapsed', store.get('steuer_offen_collapsed')==='1'?'0':'1');
   offenApplyCollapsed();
 }
+/* ===== Zahlungseingänge aus dem Kontoauszug zuordnen =====
+   Liest eine Banking-CSV (Sparkassen-/CAMT-Format, Semikolon, ISO-8859-1) NUR im Browser:
+   nichts wird hochgeladen, nichts gespeichert. Erkannt wird über Betrag + Rechnungsnummer
+   im Verwendungszweck (Kunden geben sie meist an) — das Ergebnis füllt lediglich die
+   Datumsfelder vor, gebucht wird weiter mit „als bezahlt buchen". */
+let zahlungsTreffer={};                       // nr -> {datum, betrag, wer}
+function csvZeilen(text){
+  const zeilen=text.split(/\r?\n/).filter(z=>z.trim());
+  if(!zeilen.length) return [];
+  const trenner=(zeilen[0].split(';').length>=zeilen[0].split(',').length)?';':',';
+  const zerlege=z=>{ const out=[]; let cur='', q=false;
+    for(let i=0;i<z.length;i++){ const c=z[i];
+      if(c==='"'){ if(q && z[i+1]==='"'){ cur+='"'; i++; } else q=!q; }
+      else if(c===trenner && !q){ out.push(cur); cur=''; }
+      else cur+=c; }
+    out.push(cur); return out.map(s=>s.trim().replace(/^"|"$/g,'')); };
+  const kopf=zerlege(zeilen[0]).map(h=>h.toLowerCase());
+  return zeilen.slice(1).map(z=>{ const f=zerlege(z), o={};
+    kopf.forEach((h,i)=>o[h]=f[i]||''); return o; });
+}
+/* Spalte suchen: EXAKTER Name zuerst, erst danach Teiltreffer.
+   Wichtig, weil die Sparkassen-CSV auch „Lastschrift Ursprungsbetrag" enthält —
+   eine reine Teilstring-Suche nach „betrag" erwischt die falsche (meist leere) Spalte. */
+function spalte(row, kandidaten){
+  for(const c of kandidaten){ if(row[c]!==undefined && String(row[c]).trim()!=='') return row[c]; }
+  for(const c of kandidaten){ if(row[c]!==undefined) return row[c]; }
+  for(const k in row){ if(kandidaten.some(c=>k.indexOf(c)>=0)) return row[k]; }
+  return '';
+}
+function matchZahlungen(inp){
+  const file=inp.files&&inp.files[0]; inp.value=''; if(!file) return;
+  const r=new FileReader();
+  r.onload=function(){
+    let rows;
+    try{ rows=csvZeilen(String(r.result)); }catch(e){ toast('CSV nicht lesbar',true); return; }
+    if(!rows.length){ toast('Keine Zeilen in der CSV',true); return; }
+    if(!offene.length){ toast('Keine offenen Rechnungen zum Abgleichen',true); return; }
+    // Eingänge (positive Beträge) sammeln
+    const eing=[];
+    rows.forEach(row=>{
+      const betrag=num(spalte(row,['betrag','umsatz','amount']));
+      const dtxt=(spalte(row,['buchungstag','buchungsdatum','datum','valuta'])||'').trim();
+      const m=dtxt.match(/^(\d{2})\.(\d{2})\.(\d{2,4})$/);
+      if(!betrag || betrag<=0 || !m) return;
+      const jahr=m[3].length===2?('20'+m[3]):m[3];
+      eing.push({datum:jahr+'-'+m[2]+'-'+m[1], betrag:Math.round(betrag*100)/100,
+                 wer:spalte(row,['beguenstigter','zahlungspflichtiger','name','auftraggeber']),
+                 txt:((spalte(row,['verwendungszweck','buchungstext'])||'')+' '+(spalte(row,['beguenstigter','zahlungspflichtiger'])||'')).toLowerCase()});
+    });
+    if(!eing.length){ toast('Keine Zahlungseingänge in der Datei gefunden',true); return; }
+    zahlungsTreffer={};
+    const belegt={};
+    let n=0;
+    offene.slice().sort((a,b)=>(a.datum||'').localeCompare(b.datum||'')).forEach(o=>{
+      let best=null;
+      eing.forEach((e,i)=>{
+        if(belegt[i]) return;
+        const tage=Math.round((new Date(e.datum)-new Date(o.datum))/86400000);
+        if(tage< -2 || tage>150) return;
+        const gleich=Math.abs(e.betrag-o.betrag)<0.005;
+        const hatNr=String(o.nr).length>=4 && e.txt.replace(/\s/g,'').indexOf(String(o.nr).toLowerCase())>=0;
+        if(!gleich && !hatNr) return;
+        const rang=(gleich&&hatNr)?0:(gleich?1:2);
+        // numerisch vergleichen — Arrays würden als Text verglichen ("10,.." < "9,..")
+        if(!best || rang<best.rang || (rang===best.rang && Math.abs(tage)<Math.abs(best.tage))) best={i,e,rang,tage};
+      });
+      if(best){ belegt[best.i]=true; n++;
+        zahlungsTreffer[o.nr]={datum:best.e.datum, betrag:best.e.betrag, wer:best.e.wer,
+                              sicher:best.rang===0, nurBetrag:best.rang===1}; }
+    });
+    renderOffen();
+    const box=document.getElementById('offen-match');
+    if(box) box.innerHTML = n
+      ? '<div style="font-size:12px;color:var(--txt-2);background:var(--card-2);border-radius:8px;padding:8px 10px;">✓ '+n+' von '+offene.length+' Rechnungen einem Zahlungseingang zugeordnet — Datum ist vorgefüllt, bitte prüfen und buchen.'+(n<offene.length?' Der Rest bleibt offen.':'')+'</div>'
+      : '<div style="font-size:12px;color:var(--txt-2);">Keine Zuordnung gefunden — Beträge und Zeitraum prüfen.</div>';
+    toast(n+' Zahlungseingänge zugeordnet', n===0);
+  };
+  r.readAsText(file, 'ISO-8859-1');       // Banking-CSV ist meist Latin-1, nicht UTF-8
+}
 function renderOffen(){
   const card=document.getElementById('offen-card'); if(!card) return;
   const box=document.getElementById('offen-list'); if(!box) return;
@@ -2380,6 +2483,16 @@ function renderOffen(){
     const sub=document.createElement('div'); sub.style.cssText='color:var(--txt-3);font-size:11.5px;'; sub.textContent='Nr. '+o.nr+' · '+(o.firma||'')+' · Rg. '+fmtDate(o.datum)+' · '+fmt(o.betrag);
     info.appendChild(t); info.appendChild(sub);
     const di=document.createElement('input'); di.type='date'; di.title='Kontoeingang (Zufluss)'; di.style.cssText='font-size:13px;padding:6px 8px;';
+    /* Treffer aus dem Kontoauszug: Datum vorbelegen + Hinweis, wie sicher die Zuordnung ist */
+    const tr=zahlungsTreffer[o.nr];
+    if(tr){
+      di.value=tr.datum;
+      const abw=Math.abs(tr.betrag-o.betrag)>0.005;
+      sub.textContent+=' · Eingang '+fmtDate(tr.datum)
+        +(tr.sicher?' ✓':(tr.nurBetrag?' (nur Betrag)':' (unsicher)'))
+        +(abw?(' ⚠️ Eingang '+fmt(tr.betrag)+' weicht ab'):'');
+      sub.style.color=abw?'var(--red, #b3261e)':'var(--txt-2)';
+    }
     const buch=document.createElement('button'); buch.className='btn-ghost'; buch.style.cssText='margin:0;white-space:nowrap;'; buch.textContent='als bezahlt buchen'; buch.onclick=function(){ offenBuchen(o.nr, di.value); };
     const del=document.createElement('button'); del.className='expand-toggle'; del.style.cssText='color:var(--txt-3);'; del.textContent='✕'; del.title='verwerfen'; del.onclick=function(){ offenVerwerfen(o.nr); };
     row.appendChild(info); row.appendChild(di); row.appendChild(buch); row.appendChild(del);
@@ -2409,6 +2522,53 @@ function importRechnungen(inp){
     toast(neu+' neu importiert'+(skip?(' · '+skip+' schon vorhanden/gebucht'):''), false);
   };
   r.readAsText(file);
+}
+/* ===== Belege importieren (geprüfte Prüfliste -> E/A) =====
+   Fügt NUR hinzu, ersetzt nichts (anders als „⤴ Import", das ein ganzes Backup zurückspielt).
+   Dubletten werden über die Beleg-Nr erkannt und übersprungen, damit ein zweiter Import
+   nichts doppelt bucht. Ein Beleg darf mehrere Buchungen ergeben (z. B. Aufteilung A+S),
+   deshalb zählt als Dublette die Kombination Beleg-Nr + Ziel + Betrag. */
+let lastBelegeSnapshot=null;
+function importBelege(inp){
+  const file=inp.files&&inp.files[0]; inp.value=''; if(!file) return;
+  const r=new FileReader();
+  r.onload=function(){
+    let obj; try{ obj=JSON.parse(r.result); }catch(e){ toast('Datei nicht lesbar',true); return; }
+    const posten=(obj&&obj.posten)||(Array.isArray(obj)?obj:null);
+    if(!posten||!posten.length){ toast('Keine Belege in der Datei',true); return; }
+    const key=e=>[String(e.belegnr||''), e.ziel||'selbst', (+e.betrag||0).toFixed(2)].join('|');
+    const vorhanden=new Set(eintraege.filter(e=>e.belegnr).map(key));
+    lastBelegeSnapshot=JSON.stringify(eintraege);
+    let neu=0, skip=0, fehler=0;
+    posten.forEach(p=>{
+      const nr=String(p.belegnr||'').trim();
+      const datum=String(p.datum||'').trim();
+      const betrag=Math.round((+p.betrag||0)*100)/100;
+      if(!nr || !/^\d{4}-\d{2}-\d{2}$/.test(datum) || betrag<=0){ fehler++; return; }
+      const entry={id:nextId++, typ:(p.typ==='ein'?'ein':'aus'), konto:(p.konto==='K'?'K':'B'),
+                   datum, betrag, kategorie:p.kategorie||'Sonstiges',
+                   text:p.text||('Beleg '+nr), belegnr:nr};
+      if(entry.typ==='aus') entry.ziel=(p.ziel==='angestellt'||p.ziel==='sonder')?p.ziel:'selbst';
+      else if(p.ziel==='sonder') entry.ziel='sonder';
+      if(p.voll && p.anteil && +p.anteil<100){ entry.voll=Math.round(+p.voll*100)/100; entry.anteil=Math.round(+p.anteil); }
+      if(vorhanden.has(key(entry))){ skip++; nextId--; return; }
+      eintraege.push(entry); vorhanden.add(key(entry)); neu++;
+    });
+    saveEA(); populateYearOptions(); renderEA();
+    if(document.getElementById('tab-jahres').classList.contains('active')) renderJahres();
+    if(document.getElementById('tab-angestellt').classList.contains('active')) renderAngestellt();
+    const u=document.getElementById('belege-undo');
+    if(u) u.innerHTML = neu ? '<a onclick="belegeImportUndo()" style="color:var(--accent);cursor:pointer;text-decoration:underline;font-size:12px;">Letzten Beleg-Import rückgängig</a>' : '';
+    toast(neu+' Buchungen importiert'+(skip?(' · '+skip+' schon vorhanden'):'')+(fehler?(' · '+fehler+' fehlerhaft'):''), fehler>0);
+  };
+  r.readAsText(file);
+}
+function belegeImportUndo(){
+  if(lastBelegeSnapshot==null){ toast('Nichts rückgängig zu machen',true); return; }
+  eintraege=JSON.parse(lastBelegeSnapshot); lastBelegeSnapshot=null; saveEA();
+  populateYearOptions(); renderEA();
+  const u=document.getElementById('belege-undo'); if(u) u.innerHTML='';
+  toast('Beleg-Import rückgängig gemacht');
 }
 function rechnungenImportUndo(){
   if(lastOffenSnapshot==null){ toast('Nichts rückgängig zu machen',true); return; }
