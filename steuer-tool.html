@@ -409,9 +409,9 @@ input[type=date]{-webkit-appearance:none;appearance:none;}
     <div class="card no-print" id="offen-card">
       <div class="list-head" style="align-items:center;gap:10px;">
         <div class="section-title" style="margin:0;cursor:pointer;user-select:none;" onclick="offenToggle()" title="Ein-/ausklappen"><span id="offen-caret" style="display:inline-block;width:0.9em;font-size:11px;">▾</span> Offene Rechnungen <span id="offen-count" style="color:var(--txt-3);font-weight:400;font-size:12px;"></span><span style="color:var(--txt-3);font-weight:400;font-size:12px;">· erwartete Zahlungseingänge</span></div>
-        <label class="expand-toggle" style="color:var(--accent);font-weight:600;cursor:pointer;margin:0;white-space:nowrap;">⤴ Rechnungen importieren<input type="file" accept="application/json,.json" style="display:none" onchange="importRechnungen(this)"></label>
-        <label class="expand-toggle" style="color:var(--accent);font-weight:600;cursor:pointer;margin:0;white-space:nowrap;" title="Kontoauszug (CSV aus dem Online-Banking) einlesen — findet die bezahlten Rechnungen und füllt das Eingangsdatum vor. Die Datei bleibt lokal, es wird nichts hochgeladen und nichts gespeichert.">⤴ Kontoauszug abgleichen<input type="file" accept=".csv,text/csv" style="display:none" onchange="matchZahlungen(this)"></label>
+        <label class="expand-toggle" style="color:var(--accent);font-weight:600;cursor:pointer;margin:0;white-space:nowrap;" title="Rechnungen, Belege und Kontoauszug auf einmal auswählen — das Tool erkennt selbst, was was ist. Alles bleibt lokal, nichts wird hochgeladen.">⤴ Dateien importieren<input type="file" accept=".json,.csv,application/json,text/csv" multiple style="display:none" onchange="importDateien(this.files); this.value='';"></label>
       </div>
+      <div id="drop-hint" style="font-size:12px;color:var(--txt-3);margin-bottom:6px;">Rechnungen · Belege · Kontoauszug hier hereinziehen oder oben auswählen — auch mehrere auf einmal.</div>
       <div id="offen-match" style="margin-bottom:6px;"></div>
       <div id="offen-list"></div>
       <div id="offen-undo" style="margin-top:8px;"></div>
@@ -485,7 +485,6 @@ input[type=date]{-webkit-appearance:none;appearance:none;}
               <button class="filter-btn" data-f="aus" onclick="setFilter('aus')">Ausgaben</button>
             </div>
             <input type="search" id="ea-search" placeholder="🔍 Suchen…" autocomplete="off" oninput="setSearch(this.value)" style="max-width:190px;font-size:14px;padding:7px 11px;">
-            <label class="expand-toggle" style="color:var(--accent);font-weight:600;cursor:pointer;margin:0;white-space:nowrap;" title="Geprüfte Belege aus der Prüfliste einlesen — fügt nur hinzu, ersetzt nichts. Schon vorhandene Beleg-Nummern werden übersprungen.">⤴ Belege importieren<input type="file" accept="application/json,.json" style="display:none" onchange="importBelege(this)"></label>
           </div>
           <div id="belege-undo" style="margin-bottom:8px;"></div>
           <div id="ea-list"></div>
@@ -2391,6 +2390,72 @@ function offenToggle(){
   store.set('steuer_offen_collapsed', store.get('steuer_offen_collapsed')==='1'?'0':'1');
   offenApplyCollapsed();
 }
+/* ===== Ein Import für alles =====
+   Mehrere Dateien auf einmal (Auswahl oder Hereinziehen). Der Typ wird am INHALT erkannt,
+   nicht am Dateinamen. Reihenfolge ist fest: erst Rechnungen (sonst hat der Kontoauszug
+   nichts zum Zuordnen), dann Belege, zuletzt der Auszug. Alles bleibt lokal. */
+function erkenneTyp(name, text){
+  const t=text.trim();
+  if(t.startsWith('{')||t.startsWith('[')){
+    let o; try{ o=JSON.parse(t); }catch(e){ return {typ:'kaputt'}; }
+    if(o && Array.isArray(o.eintraege)) return {typ:'backup', obj:o};
+    const p=(o&&o.posten)||(Array.isArray(o)?o:null);
+    if(!p||!p.length) return {typ:'leer'};
+    if(o&&o.typ==='belege') return {typ:'belege', posten:p};
+    if(o&&o._typ==='xrechnung-einnahmen') return {typ:'rechnungen', posten:p};
+    if(p[0]&&p[0].belegnr!==undefined) return {typ:'belege', posten:p};
+    if(p[0]&&p[0].nr!==undefined) return {typ:'rechnungen', posten:p};
+    return {typ:'unbekannt'};
+  }
+  // Text/CSV: Kontoauszug erkennt man an den typischen Spalten
+  const kopf=(t.split(/\r?\n/)[0]||'').toLowerCase();
+  if(kopf.indexOf('buchungstag')>=0 || (kopf.indexOf('betrag')>=0 && kopf.indexOf(';')>=0)) return {typ:'kontoauszug', text:t};
+  return {typ:'unbekannt'};
+}
+function leseDatei(file, latin1){
+  return new Promise(function(res){
+    const r=new FileReader();
+    r.onload=function(){ res(String(r.result)); };
+    r.onerror=function(){ res(''); };
+    if(latin1) r.readAsText(file,'ISO-8859-1'); else r.readAsText(file);
+  });
+}
+async function importDateien(files){
+  files=Array.from(files||[]); if(!files.length) return;
+  const gefunden={rechnungen:null, belege:null, kontoauszug:null};
+  const meldung=[];
+  for(const f of files){
+    const istCsv=/\.csv$/i.test(f.name);
+    let text=await leseDatei(f, istCsv);            // Banking-CSV ist Latin-1
+    let erg=erkenneTyp(f.name, text);
+    if(erg.typ==='unbekannt' && !istCsv){           // zur Sicherheit auch als Latin-1 versuchen
+      text=await leseDatei(f, true); erg=erkenneTyp(f.name, text);
+    }
+    if(erg.typ==='backup'){ meldung.push('„'+f.name+'“ ist eine Datensicherung — die bitte über ⤓ Import zurückspielen, nicht hier.'); continue; }
+    if(erg.typ==='kaputt'||erg.typ==='leer'||erg.typ==='unbekannt'){ meldung.push('„'+f.name+'“ nicht erkannt — übersprungen.'); continue; }
+    gefunden[erg.typ]=erg;
+  }
+  const teile=[];
+  if(gefunden.rechnungen){ const n=applyRechnungen(gefunden.rechnungen.posten); teile.push(n+' Rechnungen'); }
+  if(gefunden.belege){ const n=applyBelege(gefunden.belege.posten); teile.push(n+' Buchungen'); }
+  if(gefunden.kontoauszug){ const n=applyKontoauszug(gefunden.kontoauszug.text); teile.push(n+' Zahlungseingänge'); }
+  if(!teile.length && !meldung.length) meldung.push('Nichts Verwertbares gefunden.');
+  toast(teile.length?('Importiert: '+teile.join(' · ')):meldung[0], !teile.length);
+  if(meldung.length){
+    const box=document.getElementById('offen-match');
+    if(box) box.innerHTML += '<div style="font-size:12px;color:var(--txt-2);margin-top:6px;">'+meldung.map(esc).join('<br>')+'</div>';
+  }
+}
+/* Hereinziehen auf die Karte „Offene Rechnungen" */
+function initDrop(){
+  const ziel=document.getElementById('offen-card'); if(!ziel) return;
+  const an=function(e){ e.preventDefault(); ziel.style.outline='2px dashed var(--accent)'; };
+  const aus=function(){ ziel.style.outline=''; };
+  ziel.addEventListener('dragover', an);
+  ziel.addEventListener('dragleave', aus);
+  ziel.addEventListener('drop', function(e){ e.preventDefault(); aus(); if(e.dataTransfer&&e.dataTransfer.files) importDateien(e.dataTransfer.files); });
+}
+
 /* ===== Zahlungseingänge aus dem Kontoauszug zuordnen =====
    Liest eine Banking-CSV (Sparkassen-/CAMT-Format, Semikolon, ISO-8859-1) NUR im Browser:
    nichts wird hochgeladen, nichts gespeichert. Erkannt wird über Betrag + Rechnungsnummer
@@ -2420,14 +2485,11 @@ function spalte(row, kandidaten){
   for(const k in row){ if(kandidaten.some(c=>k.indexOf(c)>=0)) return row[k]; }
   return '';
 }
-function matchZahlungen(inp){
-  const file=inp.files&&inp.files[0]; inp.value=''; if(!file) return;
-  const r=new FileReader();
-  r.onload=function(){
+function applyKontoauszug(csvText){
     let rows;
-    try{ rows=csvZeilen(String(r.result)); }catch(e){ toast('CSV nicht lesbar',true); return; }
-    if(!rows.length){ toast('Keine Zeilen in der CSV',true); return; }
-    if(!offene.length){ toast('Keine offenen Rechnungen zum Abgleichen',true); return; }
+    try{ rows=csvZeilen(String(csvText)); }catch(e){ toast('CSV nicht lesbar',true); return 0; }
+    if(!rows.length){ toast('Keine Zeilen in der CSV',true); return 0; }
+    if(!offene.length){ toast('Keine offenen Rechnungen zum Abgleichen',true); return 0; }
     // Eingänge (positive Beträge) sammeln
     const eing=[];
     rows.forEach(row=>{
@@ -2440,7 +2502,7 @@ function matchZahlungen(inp){
                  wer:spalte(row,['beguenstigter','zahlungspflichtiger','name','auftraggeber']),
                  txt:((spalte(row,['verwendungszweck','buchungstext'])||'')+' '+(spalte(row,['beguenstigter','zahlungspflichtiger'])||'')).toLowerCase()});
     });
-    if(!eing.length){ toast('Keine Zahlungseingänge in der Datei gefunden',true); return; }
+    if(!eing.length){ toast('Keine Zahlungseingänge in der Datei gefunden',true); return 0; }
     zahlungsTreffer={};
     const belegt={};
     let n=0;
@@ -2463,23 +2525,57 @@ function matchZahlungen(inp){
     });
     renderOffen();
     const box=document.getElementById('offen-match');
+    const sicher=Object.keys(zahlungsTreffer).filter(k=>zahlungsTreffer[k].sicher).length;
     if(box) box.innerHTML = n
-      ? '<div style="font-size:12px;color:var(--txt-2);background:var(--card-2);border-radius:8px;padding:8px 10px;">✓ '+n+' von '+offene.length+' Rechnungen einem Zahlungseingang zugeordnet — Datum ist vorgefüllt, bitte prüfen und buchen.'+(n<offene.length?' Der Rest bleibt offen.':'')+'</div>'
+      ? '<div style="font-size:12px;color:var(--txt-2);background:var(--card-2);border-radius:8px;padding:8px 10px;">✓ '+n+' von '+offene.length+' Rechnungen einem Zahlungseingang zugeordnet'
+        +(n<offene.length?' — der Rest bleibt offen.':'.')
+        +(sicher?(' <button class="btn-ghost" style="margin:6px 0 0;display:block;" onclick="alleBuchen()">'+sicher+' eindeutige jetzt buchen</button>'):'')
+        +'</div>'
       : '<div style="font-size:12px;color:var(--txt-2);">Keine Zuordnung gefunden — Beträge und Zeitraum prüfen.</div>';
     toast(n+' Zahlungseingänge zugeordnet', n===0);
-  };
-  r.readAsText(file, 'ISO-8859-1');       // Banking-CSV ist meist Latin-1, nicht UTF-8
+    return n;
+}
+/* Alle eindeutigen Treffer (Betrag UND Rechnungsnummer stimmen) auf einmal buchen.
+   Unsichere bleiben bewusst stehen und werden einzeln bestätigt. */
+function alleBuchen(){
+  const nrs=Object.keys(zahlungsTreffer).filter(k=>zahlungsTreffer[k].sicher);
+  if(!nrs.length){ toast('Keine eindeutigen Treffer',true); return; }
+  if(!confirm(nrs.length+' eindeutig zugeordnete Rechnungen als bezahlt buchen?')) return;
+  let n=0;
+  nrs.forEach(nr=>{ if(offene.some(o=>String(o.nr)===String(nr))){ offenBuchen(nr, zahlungsTreffer[nr].datum); n++; } });
+  const box=document.getElementById('offen-match'); if(box) box.innerHTML='';
+  toast(n+' Rechnungen gebucht');
+}
+/* Kurzbezeichnung einer Rechnung fürs Buchen: aus 'Pianist der Band "Brass Tacks"'
+   wird „Brass Tacks Gage". Reihenfolge: Name in Anführungszeichen → „Duo mit X" →
+   Firma (außer sie ist nur „Herr"/„Frau") → Rollen-Vorspann abschneiden. */
+function bandAus(projekt){
+  const p=(projekt||'').trim(); if(!p) return '';
+  const m=p.match(/[„"“»']([^„"“”«»']{2,})["“”«»']/);
+  if(m) return m[1].trim();
+  const d=p.match(/duo\s+mit\s+(.+?)[.,;]?$/i);
+  if(d) return 'Duo '+d[1].trim();
+  /* Rollen-Vorspann nur abschneiden, wenn ein Verbindungswort folgt — sonst würde
+     „Klavierunterricht Sommerkurs" zu „Sommerkurs" verstümmelt. */
+  return p.replace(/^\s*(pianist|keyboarder|musiker|s(ä|ae)nger)\w*\s+(der\s+band|beim?|f(ü|ue)r|im|mit|von)\s+(der|die|das|dem|den)?\s*/i,'')
+          .replace(/[.\s]+$/,'').trim();
+}
+function rechnungKurz(o){
+  const firma=(o.firma||'').trim();
+  const kunde=/^(herr|frau|familie)\b/i.test(firma)?'':firma;
+  const kern=bandAus(o.projekt)||kunde||('Rechnung '+o.nr);
+  return kern+' Gage';
 }
 function renderOffen(){
   const card=document.getElementById('offen-card'); if(!card) return;
   const box=document.getElementById('offen-list'); if(!box) return;
   offenApplyCollapsed();
-  if(!offene.length){ box.innerHTML='<div style="color:var(--txt-3);font-size:13px;padding:4px 0;">Noch keine offenen Rechnungen. Über „⤴ Rechnungen importieren" die Datei aus dem Rechnungs-Tool laden.</div>'; return; }
+  if(!offene.length){ box.innerHTML='<div style="color:var(--txt-3);font-size:13px;padding:4px 0;">Noch keine offenen Rechnungen. Über „⤴ Dateien importieren" die Datei aus dem Rechnungs-Tool laden.</div>'; return; }
   box.innerHTML='';
   offene.slice().sort((a,b)=>(a.datum||'').localeCompare(b.datum||'')).forEach(o=>{
     const row=document.createElement('div'); row.style.cssText='display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:0.5px solid var(--border);flex-wrap:wrap;';
     const info=document.createElement('div'); info.style.cssText='flex:1;min-width:150px;';
-    const t=document.createElement('div'); t.style.cssText='font-weight:600;font-size:14px;'; t.textContent=(o.projekt||o.firma||('Rechnung '+o.nr));
+    const t=document.createElement('div'); t.style.cssText='font-weight:600;font-size:14px;'; t.textContent=rechnungKurz(o);
     const sub=document.createElement('div'); sub.style.cssText='color:var(--txt-3);font-size:11.5px;'; sub.textContent='Nr. '+o.nr+' · '+(o.firma||'')+' · Rg. '+fmtDate(o.datum)+' · '+fmt(o.betrag);
     info.appendChild(t); info.appendChild(sub);
     const di=document.createElement('input'); di.type='date'; di.title='Kontoeingang (Zufluss)'; di.style.cssText='font-size:13px;padding:6px 8px;';
@@ -2499,13 +2595,8 @@ function renderOffen(){
     box.appendChild(row);
   });
 }
-function importRechnungen(inp){
-  const file=inp.files&&inp.files[0]; inp.value=''; if(!file) return;
-  const r=new FileReader();
-  r.onload=function(){
-    let obj; try{ obj=JSON.parse(r.result); }catch(e){ toast('Datei nicht lesbar',true); return; }
-    const posten=(obj&&obj.posten)||(Array.isArray(obj)?obj:null);
-    if(!posten||!posten.length){ toast('Keine Rechnungen in der Datei',true); return; }
+function applyRechnungen(posten){
+    if(!posten||!posten.length){ toast('Keine Rechnungen in der Datei',true); return 0; }
     const gebucht=new Set(eintraege.filter(e=>e.belegnr).map(e=>String(e.belegnr)));
     const offenNr=new Set(offene.map(o=>String(o.nr)));
     lastOffenSnapshot=JSON.stringify(offene);
@@ -2519,9 +2610,8 @@ function importRechnungen(inp){
     });
     saveOffen(); renderOffen();
     document.getElementById('offen-undo').innerHTML = neu ? '<a onclick="rechnungenImportUndo()" style="color:var(--accent);cursor:pointer;text-decoration:underline;font-size:12px;">Letzten Import rückgängig</a>' : '';
-    toast(neu+' neu importiert'+(skip?(' · '+skip+' schon vorhanden/gebucht'):''), false);
-  };
-  r.readAsText(file);
+    if(skip) toast(neu+' neu · '+skip+' schon vorhanden/gebucht', false);
+    return neu;
 }
 /* ===== Belege importieren (geprüfte Prüfliste -> E/A) =====
    Fügt NUR hinzu, ersetzt nichts (anders als „⤴ Import", das ein ganzes Backup zurückspielt).
@@ -2529,13 +2619,8 @@ function importRechnungen(inp){
    nichts doppelt bucht. Ein Beleg darf mehrere Buchungen ergeben (z. B. Aufteilung A+S),
    deshalb zählt als Dublette die Kombination Beleg-Nr + Ziel + Betrag. */
 let lastBelegeSnapshot=null;
-function importBelege(inp){
-  const file=inp.files&&inp.files[0]; inp.value=''; if(!file) return;
-  const r=new FileReader();
-  r.onload=function(){
-    let obj; try{ obj=JSON.parse(r.result); }catch(e){ toast('Datei nicht lesbar',true); return; }
-    const posten=(obj&&obj.posten)||(Array.isArray(obj)?obj:null);
-    if(!posten||!posten.length){ toast('Keine Belege in der Datei',true); return; }
+function applyBelege(posten){
+    if(!posten||!posten.length){ toast('Keine Belege in der Datei',true); return 0; }
     const key=e=>[String(e.belegnr||''), e.ziel||'selbst', (+e.betrag||0).toFixed(2)].join('|');
     const vorhanden=new Set(eintraege.filter(e=>e.belegnr).map(key));
     lastBelegeSnapshot=JSON.stringify(eintraege);
@@ -2559,9 +2644,8 @@ function importBelege(inp){
     if(document.getElementById('tab-angestellt').classList.contains('active')) renderAngestellt();
     const u=document.getElementById('belege-undo');
     if(u) u.innerHTML = neu ? '<a onclick="belegeImportUndo()" style="color:var(--accent);cursor:pointer;text-decoration:underline;font-size:12px;">Letzten Beleg-Import rückgängig</a>' : '';
-    toast(neu+' Buchungen importiert'+(skip?(' · '+skip+' schon vorhanden'):'')+(fehler?(' · '+fehler+' fehlerhaft'):''), fehler>0);
-  };
-  r.readAsText(file);
+    if(skip||fehler) toast(neu+' neu'+(skip?(' · '+skip+' schon vorhanden'):'')+(fehler?(' · '+fehler+' fehlerhaft'):''), fehler>0);
+    return neu;
 }
 function belegeImportUndo(){
   if(lastBelegeSnapshot==null){ toast('Nichts rückgängig zu machen',true); return; }
@@ -2580,7 +2664,7 @@ function offenBuchen(nr, iso){
   const o=offene.find(x=>String(x.nr)===String(nr)); if(!o) return;
   if(!iso){ toast('Bitte Kontoeingangs-Datum wählen',true); return; }
   if(eintraege.some(e=>String(e.belegnr)===String(nr))){ if(!confirm('Belegnummer '+nr+' ist schon gebucht. Trotzdem?')) return; }
-  eintraege.push({id:nextId++, typ:'ein', konto:'B', datum:iso, betrag:o.betrag, kategorie:'Gage', text:(o.projekt||o.firma||('Rechnung '+nr)), belegnr:String(nr)});
+  eintraege.push({id:nextId++, typ:'ein', konto:'B', datum:iso, betrag:o.betrag, kategorie:'Gage', text:rechnungKurz(o), belegnr:String(nr)});
   saveEA();
   offene=offene.filter(x=>String(x.nr)!==String(nr)); saveOffen();
   populateYearOptions(); renderEA(); renderOffen();
@@ -3174,6 +3258,7 @@ document.getElementById('ea-form').addEventListener('keydown',function(ev){
 });
 /* Enter speichert auch in Fahrt / AfA / Kfz-Beleg / Angestellt */
 function bindEnter(ids,fn){ ids.forEach(function(id){ const el=document.getElementById(id); if(el) el.addEventListener('keydown',function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); fn(); } }); }); }
+initDrop();
 bindEnter(['f-km','f-ab','f-rueck','f-park','f-zug'], addFahrt);   // Datalist-Felder (Zweck/Start/Ziel/Rückkehr) bewusst NICHT: Enter wählt dort den Vorschlag, speichert nicht
 bindEnter(['afa-name','afa-betrag','afa-jahre'], addAfa);
 bindEnter(['kb-betrag','kb-note'], addKfzBeleg);
