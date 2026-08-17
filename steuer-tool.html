@@ -3187,8 +3187,10 @@ async function ghPush(){
   const c=ghCfg();
   if(!c.tok||!c.repo){ toast('Erst Token + Repo speichern',true); return; }
   try{
-    let sha=null;
-    try{ const cur=await ghGet(); if(cur) sha=cur.sha; }catch(_){ sha=store.get('steuer_gh_sha')||null; }
+    let sha=null, remoteContent=null;
+    try{ const cur=await ghGet(); if(cur){ sha=cur.sha; remoteContent=cur.content||null; } }catch(_){ sha=store.get('steuer_gh_sha')||null; }
+    const payloadStr=JSON.stringify({fahrten,deleted:deletedFahrten});
+    if(remoteContent){ try{ if(JSON.stringify(JSON.parse(b64decode(remoteContent.replace(/\n/g,''))))===payloadStr){ syncState(); return; } }catch(_){} }   // nichts geändert → kein Leer-Commit
     const body={message:'Fahrtkosten '+new Date().toISOString().slice(0,10),content:b64encode(JSON.stringify({fahrten,deleted:deletedFahrten},null,2))};
     if(sha) body.sha=sha;
     const r=await fetch(ghUrl(c),{method:'PUT',headers:{Authorization:'Bearer '+c.tok,Accept:'application/vnd.github+json','Content-Type':'application/json'},body:JSON.stringify(body)});
