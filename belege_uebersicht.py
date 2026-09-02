@@ -34,37 +34,58 @@ def _finde_konto():
     return max(kand, key=os.path.getmtime)
 KONTO  = _finde_konto()
 
-# ---- Eingelöste Gutscheine --------------------------------------------------
-# Der Kontoabgang ist dann kleiner als die Rechnung; absetzbar ist trotzdem die
-# volle Rechnung (der Gutschein ist privat bezahltes Geld). Datei liegt bewusst
-# in _Steuer_Finanzen (privat), NICHT im öffentlichen steuer-tool-Repo.
-GUTSCHEIN_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/gutscheine.txt"
+# ---- Sonderfälle: Gutscheine, Anteile, Nur-eine-Karte, Fixbeträge -----------
+# Alles hier sind echte Beträge, die die Buchung direkt beeinflussen — Datei liegt
+# bewusst in _Steuer_Finanzen (privat), NICHT im öffentlichen steuer-tool-Repo.
+# Format je Zeile: TYP | Feld | Feld | ... (siehe Kopf der Datei selbst).
+SONDERFAELLE_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/sonderfaelle.txt"
 
 
-def _lies_gutscheine():
-    if not os.path.exists(GUTSCHEIN_DATEI):
-        return []
-    out = []
-    for zeile in open(GUTSCHEIN_DATEI, encoding='utf-8'):
+def _lies_sonderfaelle():
+    gutscheine, anteil, nur_eine_karte, fixbetrag = [], {}, {}, {}
+    if not os.path.exists(SONDERFAELLE_DATEI):
+        return gutscheine, anteil, nur_eine_karte, fixbetrag
+    for zeile in open(SONDERFAELLE_DATEI, encoding='utf-8'):
         zeile = zeile.split('#')[0].strip()
         if not zeile:
             continue
         teile = [t.strip() for t in zeile.split('|')]
-        if len(teile) < 4:
-            print(f"  ! gutscheine.txt: Zeile übersprungen (braucht 4 Felder): {zeile}")
-            continue
-        try:
-            d = datetime.date(*map(int, teile[0].split('-')))
-        except Exception:
-            print(f"  ! gutscheine.txt: Datum unlesbar: {teile[0]}")
-            continue
-        rech, gut = eur(teile[2]), eur(teile[3])
-        if rech is None or gut is None or gut <= 0 or gut > rech:
-            print(f"  ! gutscheine.txt: Beträge unplausibel: {zeile}")
-            continue
-        out.append(dict(datum=d, tok=norm(teile[1]), rechnung=rech, gutschein=gut,
-                        notiz=(teile[4] if len(teile) > 4 else ''), benutzt=False))
-    return out
+        typ = teile[0].upper()
+        if typ == 'GUTSCHEIN':
+            if len(teile) < 6:
+                print(f"  ! sonderfaelle.txt: GUTSCHEIN-Zeile übersprungen (braucht 5 Felder): {zeile}")
+                continue
+            try:
+                d = datetime.date(*map(int, teile[1].split('-')))
+            except Exception:
+                print(f"  ! sonderfaelle.txt: Datum unlesbar: {teile[1]}")
+                continue
+            rech, gut = eur(teile[3]), eur(teile[4])
+            if rech is None or gut is None or gut <= 0 or gut > rech:
+                print(f"  ! sonderfaelle.txt: Beträge unplausibel: {zeile}")
+                continue
+            gutscheine.append(dict(datum=d, tok=norm(teile[2]), rechnung=rech, gutschein=gut,
+                                    notiz=(teile[5] if len(teile) > 5 else ''), benutzt=False))
+        elif typ == 'ANTEIL':
+            if len(teile) < 3:
+                print(f"  ! sonderfaelle.txt: ANTEIL-Zeile übersprungen (braucht 2 Felder): {zeile}")
+                continue
+            try:
+                anteil[norm(teile[1])] = int(teile[2])
+            except Exception:
+                print(f"  ! sonderfaelle.txt: ANTEIL-Prozentsatz unlesbar: {zeile}")
+        elif typ in ('NUR_EINE_KARTE', 'FIXBETRAG'):
+            if len(teile) < 3:
+                print(f"  ! sonderfaelle.txt: {typ}-Zeile übersprungen (braucht 2 Felder): {zeile}")
+                continue
+            betrag = eur(teile[2])
+            if betrag is None:
+                print(f"  ! sonderfaelle.txt: {typ}-Betrag unlesbar: {zeile}")
+                continue
+            (nur_eine_karte if typ == 'NUR_EINE_KARTE' else fixbetrag)[norm(teile[1])] = betrag
+        else:
+            print(f"  ! sonderfaelle.txt: unbekannter Zeilentyp '{teile[0]}': {zeile}")
+    return gutscheine, anteil, nur_eine_karte, fixbetrag
 
 BIS    = datetime.date(2026, 9, 2)
 AUSGABE = os.path.join(ORDNER, "Beleg-Pruefliste-2026-H1.csv")
@@ -156,27 +177,28 @@ VORSCHLAG = {
     'screenzen':    ('privat', '', 'NEIN', 'App privat', 'sicher'),
 }
 
-# Neue Händler selbst eintragen, ohne dieses Skript anzufassen — gleiches Muster wie
-# gutscheine.txt. Ergänzt/überschreibt VORSCHLAG, Python-Syntax bleibt außen vor.
-HAENDLER_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/haendler.txt"
+# Neue Händler selbst eintragen, ohne dieses Skript anzufassen — einfache Fälle
+# (S/A/privat + Kategorie). Für Sonderfälle mit echten Beträgen siehe sonderfaelle.txt.
+# Ergänzt/überschreibt VORSCHLAG, Python-Syntax bleibt außen vor.
+ZUORDNUNG_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/zuordnung.txt"
 
 
-def _lies_haendler_datei():
-    if not os.path.exists(HAENDLER_DATEI):
+def _lies_zuordnung_datei():
+    if not os.path.exists(ZUORDNUNG_DATEI):
         return {}
     out = {}
-    for zeile in open(HAENDLER_DATEI, encoding='utf-8'):
+    for zeile in open(ZUORDNUNG_DATEI, encoding='utf-8'):
         zeile = zeile.split('#')[0].strip()
         if not zeile:
             continue
         teile = [t.strip() for t in zeile.split('|')]
         if len(teile) < 3:
-            print(f"  ! haendler.txt: Zeile übersprungen (braucht mind. 3 Felder): {zeile}")
+            print(f"  ! zuordnung.txt: Zeile übersprungen (braucht mind. 3 Felder): {zeile}")
             continue
         tok = norm(teile[0])
         ziel_roh = teile[1].strip().lower()
         if ziel_roh not in ('s', 'a', 'privat'):
-            print(f"  ! haendler.txt: Ziel unklar (S/A/privat erwartet): {zeile}")
+            print(f"  ! zuordnung.txt: Ziel unklar (S/A/privat erwartet): {zeile}")
             continue
         ziel = {'s': 'S', 'a': 'A', 'privat': 'privat'}[ziel_roh]
         kat = teile[2] if len(teile) > 2 else ''
@@ -186,23 +208,19 @@ def _lies_haendler_datei():
     return out
 
 
-_neu = _lies_haendler_datei()
+_neu = _lies_zuordnung_datei()
 if _neu:
-    print(f"  {len(_neu)} Händler aus haendler.txt übernommen: {', '.join(sorted(_neu))}")
+    print(f"  {len(_neu)} Händler aus zuordnung.txt übernommen: {', '.join(sorted(_neu))}")
 VORSCHLAG.update(_neu)
 
-# --- Sonderfälle (Markus' Entscheidungen 30.07.2026) -------------------------
-# Betrieblicher Anteil am Vollbetrag (Rest ist privat). Entspricht `entry.anteil` im Tool.
-ANTEIL = {'telekom': 80}       # wie 2025, gleicher Prozentsatz
+# --- Sonderfälle -------------------------------------------------------------
+# ANTEIL/NUR_EINE_KARTE/FIXBETRAG kommen jetzt aus sonderfaelle.txt (siehe oben,
+# _lies_sonderfaelle) — bewusst NICHT hier hartcodiert, gleiches Prinzip wie
+# zuordnung.txt: echte Beträge gehören nicht in den öffentlichen Code.
 # Ein Beleg -> ZWEI Buchungen (nur nötig, wenn ein Beleg auf A UND S aufgeteilt wird;
 # beim Handy bewusst NICHT mehr: über dem Werbungskosten-Pauschbetrag ist A/S neutral,
 # deshalb geht alles nach S — die Mechanik bleibt für künftige Fälle erhalten).
 SPLIT = {}
-# Nur ein Teil der Rechnung ist absetzbar (Sammelbestellung: nur seine eigene Karte).
-NUR_EINE_KARTE = {'dreamland': 29.05,              # 1x Regulär (Rechnung: 1x22,75 + 3x29,05)
-                  'landesjugendpopchor': 19.00}
-# Aus dem Foto nicht auslesbar, Betrag steht aber klar auf dem Bon.
-FIXBETRAG = {'parkticket': 5.00}
 # Per Kreditkarte gezahlt -> nicht im Sparkassen-Auszug; Abfluss = Rechnungsdatum.
 KREDITKARTE = {'claudeai'}
 
@@ -280,7 +298,7 @@ GUTSCHEIN_WORT = r'gutschein|gutscheincode|wertgutschein|geschenkgutschein|vouch
 
 def gutschein_im_pdf(txt):
     """Summe erkennbarer Gutschein-Abzüge. Nur ein HINWEIS: gebucht wird
-    ausschliesslich, was in gutscheine.txt steht — geraten wird hier nichts.
+    ausschliesslich, was in sonderfaelle.txt steht — geraten wird hier nichts.
     Verlangt ein Minuszeichen, sonst schlagen Werbezeilen an."""
     summe = 0.0
     for line in (txt or '').splitlines():
@@ -313,7 +331,7 @@ def typ_aus_text(txt, datei=''):
 
 
 # ---- Belege einlesen ---------------------------------------------------------
-GUTSCHEINE = _lies_gutscheine()
+GUTSCHEINE, ANTEIL, NUR_EINE_KARTE, FIXBETRAG = _lies_sonderfaelle()
 belege = []
 for f in sorted(glob.glob(ORDNER + "/*.pdf")):
     b = os.path.basename(f)
@@ -347,7 +365,7 @@ for f in sorted(glob.glob(ORDNER + "/*.pdf")):
         bel['gutschein'] = g['gutschein']
         bel['gutschein_notiz'] = g['notiz']
     elif gutschein_im_pdf(txt):
-        # In der Rechnung steht ein Gutschein, aber nicht in gutscheine.txt ->
+        # In der Rechnung steht ein Gutschein, aber nicht in sonderfaelle.txt ->
         # nicht raten, sondern melden.
         bel['gutschein_fehlt'] = gutschein_im_pdf(txt)
     bel['zahl'] = round((bel['betrag'] or 0) - bel.get('gutschein', 0), 2) or bel['betrag']
@@ -355,7 +373,7 @@ for f in sorted(glob.glob(ORDNER + "/*.pdf")):
 
 ungenutzt = [g for g in GUTSCHEINE if not g['benutzt']]
 for g in ungenutzt:
-    print(f"  ! gutscheine.txt: kein Beleg zu '{g['tok']}' am {g['datum']:%d.%m.%Y} gefunden")
+    print(f"  ! sonderfaelle.txt: kein Beleg zu '{g['tok']}' am {g['datum']:%d.%m.%Y} gefunden")
 
 # ---- Kontoabgänge einlesen (Privates läuft nur durch) -----------------------
 abgaenge = []
@@ -538,7 +556,7 @@ for bel in sorted(belege, key=lambda x: (x['datum'], x['datei'])):
         sicher = 'PRÜFEN'
         notiz = (notiz + ' · ' if notiz else '') + (
             f"Rechnung nennt einen Gutschein (ca. {de(bel['gutschein_fehlt'])} €), "
-            f"er steht aber nicht in gutscheine.txt — Zeile ergänzen, sonst wird zu wenig abgesetzt")
+            f"er steht aber nicht in sonderfaelle.txt — Zeile ergänzen, sonst wird zu wenig abgesetzt")
     # Nur eine von mehreren Karten absetzbar
     if bel['tok'] in NUR_EINE_KARTE and buchen == 'ja':
         basis = NUR_EINE_KARTE[bel['tok']]

@@ -12,7 +12,7 @@ selbst, was als Nächstes zu tun ist, öffnet die passenden Fenster gleich mit.
 
 1. **Vorher:** aktueller Kontoauszug (CSV-CAMT) in
    `_Büro/_Steuer_Finanzen/<Jahr>/Kontoauszüge <Jahr>/`.
-2. Skript sagt „Beleg(e) prüfen" → Zeile in `haendler.txt` ergänzen (Format steht im
+2. Skript sagt „Beleg(e) prüfen" → Zeile in `zuordnung.txt` ergänzen (Format steht im
    Dateikopf), Skript nochmal starten.
 3. Skript sagt „Rechnungen sind X Tage alt" → im Rechnungsgenerator unten „Einnahmen
    exportieren" klicken, Skript nochmal starten.
@@ -51,7 +51,7 @@ Separat, weil der IBKR-Export von der Website nur von Hand geht.
 
 ```
 _Büro/_Steuer_Finanzen/            ← EIN Ort für alle echten Steuerunterlagen
-  gutscheine.txt, haendler.txt     ← Regeln, jahresübergreifend
+  zuordnung.txt, sonderfaelle.txt  ← Regeln, jahresübergreifend
   2026/Kontoauszüge 2026/          ← hier CSV ablegen
   2026/_Import/                    ← entsteht automatisch
   2026/IBKR/                       ← Flex-Query-XMLs
@@ -79,9 +79,13 @@ Code ≠ Daten (öffentliche Repos), Rechnungen ≠ übrige Unterlagen (eigener 
 | `steuer_vorbereiten.py` | Der Kurzweg-Befehl — ruft alle oberen automatisch auf. |
 | `ibkr_auswerten.py` *(steuer-kapital/)* | Wertet IBKR-XMLs aus, eigener Ordner/Ablauf. |
 
-Bestehende Händler-Sonderfälle (Telekom-Split, Sammelkarten, …) ändern: bewusst nicht
-in `haendler.txt`, sondern `VORSCHLAG`/`ALIAS` in `belege_uebersicht.py` — eher was für
-Rücksprache als zum Selbstbearbeiten.
+Zwei Selbstbedienungs-Dateien in `_Steuer_Finanzen/`, beide ohne Python-Kenntnisse:
+
+- **`zuordnung.txt`** — neuer Händler, einfacher Fall (S/A/privat + Kategorie).
+  Blind selbst ergänzen, kein Abstimmungsbedarf.
+- **`sonderfaelle.txt`** — Fälle mit echtem Betrag (Gutschein, Anteil, nur eine
+  Karte aus einer Sammelrechnung, Fixbetrag). Format steht im Dateikopf, aber
+  bewusst nicht blind ergänzen — hier lohnt sich kurz Rücksprache.
 
 </details>
 

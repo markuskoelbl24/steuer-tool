@@ -13,7 +13,7 @@ Macht nacheinander:
   3. Import vorbereiten — Rechnungen + Kontoauszug + Belege gebündelt nach _Import/
 
 Am Ende steht IMMER eine einzige, unmissverständliche nächste Aktion da — offene
-Punkte (Prüfliste + haendler.txt) werden automatisch geöffnet, oder bei null offenen
+Punkte (Prüfliste + zuordnung.txt) werden automatisch geöffnet, oder bei null offenen
 Punkten gleich der Import-Ordner und das Steuer-Tool selbst.
 """
 import os, sys, re, json, glob, subprocess
@@ -23,7 +23,7 @@ JAHR = "2026"
 BASIS = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}"
 STEUER_FINANZEN = "/Users/_Markus/_Büro/_Steuer_Finanzen"
 IMP = os.path.join(STEUER_FINANZEN, JAHR, "_Import")
-HAENDLER_DATEI = os.path.join(STEUER_FINANZEN, "haendler.txt")
+ZUORDNUNG_DATEI = os.path.join(STEUER_FINANZEN, "zuordnung.txt")
 
 
 def lauf(skript, titel):
@@ -91,11 +91,11 @@ pruefliste = pruefliste[0] if pruefliste else None
 
 if offen:
     print(f"⚠️  NÄCHSTER SCHRITT: {offen} Beleg(e) prüfen")
-    print(f"    Öffnet sich gleich automatisch: Prüfliste + haendler.txt.")
-    print(f"    In der Prüfliste die PRÜFEN-Zeilen suchen, in haendler.txt je eine")
+    print(f"    Öffnet sich gleich automatisch: Prüfliste + zuordnung.txt.")
+    print(f"    In der Prüfliste die PRÜFEN-Zeilen suchen, in zuordnung.txt je eine")
     print(f"    Zeile ergänzen (Format steht im Dateikopf), dann dieses Skript")
     print(f"    nochmal starten.")
-    oeffnen(pruefliste, HAENDLER_DATEI)
+    oeffnen(pruefliste, ZUORDNUNG_DATEI)
 else:
     print("✓  Alle Belege sind eingeordnet.")
     if os.path.isdir(IMP):
