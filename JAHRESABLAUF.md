@@ -43,6 +43,11 @@ Separat, weil der IBKR-Export von der Website nur von Hand geht.
 - Beide Tools: „📄 Als PDF" (Dateiname trägt automatisch das Jahr)
 - Papierbelege: gestempelt in `_Käufe/_<Jahr>/_Gestempelt/`
 - `steuer-kapital/IBKR Uebergabe Steuerbuero.md` (falls IBKR)
+- `steuer-kapital/TR Krypto Uebergabe Steuerbuero.md` (falls Krypto-Trades direkt bei TR,
+  nicht über Bitvavo — die Bank-Bescheinigung selbst lässt Krypto ausdrücklich aus)
+- **Nicht** die volle Transaktions-CSV/das komplette Rohkonto mitgeben — die
+  Übergabe-Dateien enthalten schon die relevanten Buchungen samt Rechenweg, der Rest ist
+  unnötiger Umfang (Jahre an fremden Aktien/Einzahlungen, teils IBANs).
 
 ---
 
