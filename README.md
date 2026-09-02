@@ -18,6 +18,11 @@ läuft per Doppelklick genauso wie über die Adresse oben.
 
 Dazu: offene Rechnungen aus dem Rechnungs-Tool, damit fehlende Zahlungseingänge sichtbar sind.
 
+## Die Python-Skripte drumherum
+
+Belege umbenennen, prüfen, stempeln und für den Import bündeln — sechs Skripte, die
+zusammenspielen. Karte und Jahresablauf: **[JAHRESABLAUF.md](JAHRESABLAUF.md)**.
+
 ## Daten
 
 Alles liegt im `localStorage` des jeweiligen Browsers. Die **Fahrten** synchronisieren zusätzlich

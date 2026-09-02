@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""
+Rechnungen im Belegordner automatisch auf "JJJJ-MM-TT Aussteller.pdf" umbenennen.
+
+    python3 rechnungen_umbenennen.py          # Vorschau — es wird NICHTS umbenannt
+    python3 rechnungen_umbenennen.py --los     # tatsächlich umbenennen
+
+Läuft VOR belege_uebersicht.py: einfach neue PDFs unbenannt in den Belegordner legen,
+dieses Skript räumt auf, danach wie gewohnt weiter.
+
+Zwei Sicherheitsregeln:
+  - Bekannter Händler + eindeutiges Datum -> voll umbenannt.
+  - Alles andere -> NIE geraten. Ist wenigstens das Datum eindeutig, wird nur das
+    vorangestellt (der Rest des Namens bleibt), sonst bleibt die Datei ganz unangetastet.
+    Lieber ein Name, den Markus noch von Hand fertigmacht, als ein falscher.
+  - Nie überschreiben: bei Namenskollision haengt sich " (2)", " (3)", ... an.
+"""
+import os, re, sys, glob, unicodedata, warnings
+warnings.filterwarnings("ignore")
+import pdfplumber
+
+ORDNER = "/Users/_Markus/_Büro/_Rechnungen/_Käufe/_2026"
+LOS = '--los' in sys.argv
+
+# Bekannte Händler: Token -> Suchbegriffe, die im RECHNUNGSTEXT auftauchen.
+# Bewusst getrennt von ALIAS in belege_uebersicht.py (dort wird der KONTOAUSZUG durchsucht,
+# ein anderer Text mit anderen Treffern) — hier eine eigene, kleinere, geprüfte Liste.
+HAENDLER = {
+    'ionos':               ['ionos', '1&1', '1und1'],
+    'telekom':             ['telekom'],
+    'apple':               ['apple', 'itunes'],
+    'thomann':             ['thomann'],
+    'musicstore':          ['music store', 'musicstore'],
+    'musicnotes':          ['musicnotes'],
+    'noten':               ['stretta'],
+    'visitenkarten':       ['flyeralarm', 'wirmachendruck', 'onlineprinters'],
+    'dhl':                 ['dhl'],
+    'claudeai':            ['anthropic'],
+    'dreamland':           ['dreamland', 'musical company'],
+    'landesjugendpopchor': ['landesjugendpopchor', 'popchor'],
+}
+# Hübscherer Name fürs Dateinamens-Feld als der reine Firmen-Token.
+# Neuer Eintrag hier -> Gegenstück in belege_uebersicht.py (ANZEIGENAME_TOKEN) ergänzen,
+# sonst erkennt das Skript den umbenannten Beleg beim nächsten Lauf nicht wieder.
+ANZEIGENAME = {'thomann': 'Musikequipment'}
+
+# Bei "Datum" NICHT anspringen, wenn eines dieser Wörter direkt davorsteht —
+# sonst landet z. B. das Lieferdatum statt des Rechnungsdatums im Dateinamen.
+# Schon in der Form, die normwort() erzeugt (Umlaute entfernt, nicht ersetzt:
+# "fällig" -> "fallig", NICHT "faellig") — sonst vergleicht _gesperrt() Äpfel mit Birnen.
+DATUM_SPERRWORT = {'liefer', 'fallig', 'versand', 'bestell', 'geburts', 'vertrags'}
+
+# Ausgeschriebener Monat, z. B. Apple-Rechnungen: "25. August 2026".
+MONATE = {'januar': 1, 'jan': 1, 'februar': 2, 'feb': 2, 'märz': 3, 'maerz': 3, 'mrz': 3,
+          'april': 4, 'apr': 4, 'mai': 5, 'juni': 6, 'jun': 6, 'juli': 7, 'jul': 7,
+          'august': 8, 'aug': 8, 'september': 9, 'sept': 9, 'sep': 9,
+          'oktober': 10, 'okt': 10, 'november': 11, 'nov': 11, 'dezember': 12, 'dez': 12}
+_MONAT_RE = '|'.join(sorted(MONATE, key=len, reverse=True))   # lang vor kurz, sonst frisst "mai" den Anfang von "märz" o.ä. nie — Sicherheit halber sortiert
+NUM = r'(\d{1,2})\.(\d{1,2})\.(\d{2,4})'                      # 25.08.2026
+WORT = r'(\d{1,2})\.\s*(' + _MONAT_RE + r')\.?\s*(\d{4})'     # 25. August 2026
+
+
+def normwort(s):
+    s = unicodedata.normalize('NFKD', s or '').encode('ascii', 'ignore').decode()
+    return re.sub(r'[^a-z]', '', s.lower())
+
+
+def finde_datum(txt):
+    """Eindeutiges Rechnungsdatum finden. Uneindeutig oder nichts gefunden -> None,
+    lieber nichts vorschlagen als raten."""
+    low = txt.lower()
+    # 1) explizit "Rechnungsdatum: …" — höchste Sicherheit, numerisch oder ausgeschrieben
+    m = re.search(r'rechnungsdatum\D{0,15}' + NUM, low)
+    if m:
+        return _baue_datum(m)
+    m = re.search(r'rechnungsdatum\D{0,15}' + WORT, low)
+    if m:
+        return _baue_datum_wort(m)
+    # 2) "…datum: …", aber nicht Liefer-/Fällig-/Bestelldatum etc. — und nicht der
+    # E-Mail-Header "Datum: 26. August 2026 um 05:34", wenn die Rechnung als Mail-PDF
+    # vorliegt (Apple u. a.): daran erkennbar, dass direkt "um HH:MM" folgt.
+    for m in re.finditer(r'(\w*)\s*datum\D{0,15}' + NUM, low):
+        if not _gesperrt(m.group(1)) and not _ist_mail_zeitstempel(low, m.end()):
+            return _baue_datum(m, 2)
+    for m in re.finditer(r'(\w*)\s*datum\D{0,15}' + WORT, low):
+        if not _gesperrt(m.group(1)) and not _ist_mail_zeitstempel(low, m.end()):
+            return _baue_datum_wort(m, 2)
+    # 3) "Rechnung" als eigene Überschrift, direkt gefolgt vom Datum — kein Label mit
+    # ":", aber sehr zuverlässig (u. a. Apple-Bestätigungsmails: "Rechnung\n25. August
+    # 2026", getrennt vom E-Mail-Header und vom Verlängerungsdatum). \b verhindert
+    # Treffer in "Rechnungsdatum"/"Rechnungsnummer" — die sind oben schon behandelt.
+    m = re.search(r'\brechnung\b\D{0,10}' + NUM, low)
+    if m:
+        return _baue_datum(m)
+    m = re.search(r'\brechnung\b\D{0,10}' + WORT, low)
+    if m:
+        return _baue_datum_wort(m)
+    # 4) ISO-Datum irgendwo im Text, wenn es nur EIN eindeutiges gibt
+    iso = {m.group(0) for m in re.finditer(r'\b20\d{2}-\d{2}-\d{2}\b', txt)}
+    if len(iso) == 1:
+        return iso.pop()
+    # 5) TT.MM.JJJJ irgendwo im Text, wenn es nur EIN eindeutiges Datum gibt
+    # (bewusst 4-stelliges "20xx"-Jahr verlangt statt der lockeren NUM-Konstante —
+    # sonst greift diese ungerichtete Stufe zu leicht auf Versions- o.ä. Nummern)
+    alle = {(m.group(1), m.group(2), m.group(3))
+            for m in re.finditer(r'\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b', low)}
+    if len(alle) == 1:
+        t, mo, j = alle.pop()
+        return f"{j}-{int(mo):02d}-{int(t):02d}"
+    # 6) "25. August 2026" irgendwo im Text, wenn es nur EIN eindeutiges Datum gibt
+    alle_wort = {(m.group(1), MONATE[m.group(2)], m.group(3)) for m in re.finditer(WORT, low)}
+    if len(alle_wort) == 1:
+        t, mo, j = alle_wort.pop()
+        return f"{j}-{int(mo):02d}-{int(t):02d}"
+    return None
+
+
+def _gesperrt(vorwort):
+    # "fälligkeitsdatum" -> vorwort "fälligkeits": die Sperrwurzel "fallig" steht am
+    # ANFANG des Wortstamms (deutsche Komposita hängen den Rest hinten an) -> startswith.
+    w = normwort(vorwort)
+    return any(w.startswith(sp) for sp in DATUM_SPERRWORT)
+
+
+def _ist_mail_zeitstempel(low, ende):
+    """True, wenn direkt hinter dem gefundenen Datum "um HH:MM" folgt — dann ist es
+    der Versandzeitpunkt einer als PDF gesicherten E-Mail, nicht das Rechnungsdatum."""
+    return bool(re.match(r'\s*um\s+\d{1,2}:\d{2}', low[ende:ende + 20]))
+
+
+def _baue_datum(m, off=1):
+    t, mo, j = m.group(off), m.group(off + 1), m.group(off + 2)
+    j = ('20' + j) if len(j) == 2 else j
+    try:
+        import datetime
+        datetime.date(int(j), int(mo), int(t))  # wirft bei Unsinn (32.13.) einen Fehler
+    except Exception:
+        return None
+    return f"{j}-{int(mo):02d}-{int(t):02d}"
+
+
+def _baue_datum_wort(m, off=1):
+    t, monat, j = m.group(off), MONATE[m.group(off + 1)], m.group(off + 2)
+    try:
+        import datetime
+        datetime.date(int(j), monat, int(t))
+    except Exception:
+        return None
+    return f"{j}-{monat:02d}-{int(t):02d}"
+
+
+def finde_haendler(txt):
+    low = txt.lower()
+    treffer = [tok for tok, kws in HAENDLER.items() if any(kw in low for kw in kws)]
+    return treffer[0] if len(treffer) == 1 else None   # mehrdeutig -> lieber nichts
+
+
+# Apple ist nur der Zwischenhändler — meist steckt iCloud dahinter, manchmal eine App,
+# ein Buch oder Hörbuch. Die Warenzeile steht auf Apple-Rechnungen (Mail-Export wie
+# App-Store-Export, geprüft) immer direkt nach "Apple Account: <mail>" und vor dem
+# ersten Preis, z. B. "Apple Account:...\niCloud 9,99 €" -> "iCloud".
+# iCloud ist an echten Rechnungen geprüft. App/Buch/Hörbuch sind Bestwissen ohne
+# eigene Testrechnung -- lieber prüfen, sobald die erste davon reinkommt.
+_APPLE_PRODUKT_RE = r'apple account:?\s*\S*\s*\n\s*([^\n€]+?)\s*\d{1,3}(?:\.\d{3})*,\d{2}\s*€'
+APPLE_KATEGORIE = {
+    'icloud': 'iCloud',
+    'hörbuch': 'Hörbuch', 'hoerbuch': 'Hörbuch', 'audiobook': 'Hörbuch',
+    'e-book': 'Buch', 'ebook': 'Buch', 'buch': 'Buch',
+    'app store': 'App', 'in-app': 'App',
+}
+
+
+def apple_produkt(txt):
+    low = txt.lower()
+    m = re.search(_APPLE_PRODUKT_RE, low)
+    zeile = m.group(1).strip() if m else low
+    for stichwort, kategorie in APPLE_KATEGORIE.items():
+        if stichwort in zeile:
+            return kategorie
+    return None   # nichts Bekanntes erkannt -> beim allgemeinen "Apple" bleiben
+
+
+def zielname(ordner, name):
+    """Kollisionsfrei: haengt bei Bedarf (2), (3), ... an, überschreibt nie."""
+    ziel = os.path.join(ordner, name)
+    if not os.path.exists(ziel):
+        return ziel
+    stamm, ext = os.path.splitext(name)
+    n = 2
+    while os.path.exists(os.path.join(ordner, f"{stamm} ({n}){ext}")):
+        n += 1
+    return os.path.join(ordner, f"{stamm} ({n}){ext}")
+
+
+def main():
+    kandidaten = [f for f in sorted(glob.glob(os.path.join(ORDNER, "*.pdf")) +
+                                     glob.glob(os.path.join(ORDNER, "*.PDF")))
+                  if not re.match(r'^\d{4}-\d{2}-\d{2}\s', os.path.basename(f))]
+    if not kandidaten:
+        print("Nichts zu tun — alle PDFs sind schon im Format JJJJ-MM-TT benannt.")
+        return
+
+    voll, teil, offen = [], [], []
+    for pfad in kandidaten:
+        alt = os.path.basename(pfad)
+        try:
+            with pdfplumber.open(pfad) as pdf:
+                txt = "".join((p.extract_text() or "") + "\n" for p in pdf.pages[:2])
+        except Exception as e:
+            offen.append((alt, f"PDF nicht lesbar ({e})"))
+            continue
+
+        datum = finde_datum(txt)
+        haendler = finde_haendler(txt)
+
+        if datum and haendler:
+            if haendler == 'apple':
+                name_teil = apple_produkt(txt) or ANZEIGENAME.get(haendler, haendler.capitalize())
+            else:
+                name_teil = ANZEIGENAME.get(haendler, haendler.capitalize())
+            neu = f"{datum} {name_teil}.pdf"
+            voll.append((alt, neu, pfad))
+        elif datum:
+            stamm = os.path.splitext(alt)[0]
+            neu = f"{datum} {stamm}.pdf"
+            teil.append((alt, neu, pfad))
+        else:
+            offen.append((alt, "Datum nicht eindeutig erkannt"))
+
+    def zeig(titel, liste):
+        if not liste:
+            return
+        print(f"\n{titel} ({len(liste)}):")
+        for row in liste:
+            if len(row) == 3:
+                print(f"   {row[0]}\n     -> {row[1]}")
+            else:
+                print(f"   {row[0]}   [{row[1]}]")
+
+    zeig("Vollständig erkannt (Datum + Händler)", voll)
+    zeig("Nur Datum erkannt — Name bitte von Hand nachschärfen", teil)
+    zeig("Nicht eindeutig — bitte komplett von Hand benennen", offen)
+
+    if not LOS:
+        print(f"\n{len(voll) + len(teil)} Datei(en) würden umbenannt, {len(offen)} bleiben unangetastet.")
+        print("Vorschau — nichts wurde verändert. Mit --los tatsächlich umbenennen.")
+        return
+
+    n = 0
+    for alt, neu, pfad in voll + teil:
+        ziel = zielname(ORDNER, neu)
+        os.rename(pfad, ziel)
+        n += 1
+    print(f"\n{n} Datei(en) umbenannt.")
+
+
+if __name__ == "__main__":
+    main()
