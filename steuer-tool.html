@@ -1209,6 +1209,7 @@ function checkGWG(){
 }
 function setYear(){
   currentYear=parseInt(document.getElementById('year-sel').value,10)||new Date().getFullYear();
+  document.title=currentYear+' Steuer-Bericht';   // Safari-PDF-Dateiname folgt dem Jahr
   shownMonthSums.clear();
   if(editId==null){ const dd=eaDefaultDate(); document.getElementById('ea-datum').value=dd; document.getElementById('ea-belegnr').value=''; refreshKat(); }
   document.getElementById('f-datum').value=eaDefaultDate();
@@ -1225,6 +1226,9 @@ function allDataYears(){
   return [...ys].filter(y=>y>1990&&y<3000);
 }
 function populateYearOptions(){
+  // Safari übernimmt den Dokumenttitel als Dateinamen beim "Als PDF sichern" —
+  // hier zentral gehalten, weil populateYearOptions() nach jedem Jahreswechsel läuft.
+  document.title=currentYear+' Steuer-Bericht';
   const sel=document.getElementById('year-sel'); if(!sel) return;
   const now=new Date().getFullYear(), data=allDataYears();
   let lo=Math.min(now-2, currentYear, ...data);
@@ -1685,7 +1689,7 @@ function exportXLSX(){
   ]);
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([zip],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-  a.download='Steuer-'+year+'.xlsx'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+  a.download=year+' Steuer-Bericht.xlsx'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1500);
   toast('Excel-Datei erstellt');
 }
 function exportData(){
@@ -2848,7 +2852,9 @@ function buildReport(){
   if(ergebnis<0) notes.push('<b>Verlustfall:</b> Der Verlust aus Selbständigkeit kann i. d. R. mit anderen Einkünften verrechnet werden — bitte prüfen.');
   if((ld.hoTage||0)>law('hoMax')) notes.push('<b>Homeoffice:</b> '+(ld.hoTage)+' Tage eingetragen, höchstens '+law('hoMax')+' Tage ('+M(law('hoMax')*angestelltHoSatz())+') sind ansetzbar.');
   if(lwk<=lpb) notes.push('Angestellt-Werbungskosten ('+M(lwk)+') liegen unter dem Pauschbetrag ('+M(lpb)+') — es wirkt automatisch der Pauschbetrag.');
-  if(verpfl>0) notes.push('<b>Verpflegungspauschale</b>: Sonderfall-Auslegung laut Steuerberater (bewusst abweichend von vielen Online-Quellen).');
+  // Verpflegungspauschale bewusst NICHT im PDF-Export: die Sonderfall-Auslegung ist
+  // mit dem Steuerberater geklärt (siehe werkstatt/steuerberater.md, "Schon geklärt") —
+  // im Bericht an ihn selbst muss das nicht mehr als Hinweis auftauchen (Markus 24.08.2026).
   if(notes.length) H+='<div class="rep-sec"><h2>Hinweise</h2><ul class="rep-note">'+notes.map(n=>'<li>'+n+'</li>').join('')+'</ul></div>';
 
   root.innerHTML=H;
