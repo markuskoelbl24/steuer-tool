@@ -12,9 +12,16 @@ Damit muss nur noch im Steuer-Tool „⤴ Dateien importieren" -> Ordner -> alle
 """
 import json, os, re, glob, shutil, time
 
+# Wo dieses Skript selbst liegt. Alles, was im selben Werkstatt-Ordner nebenan steht,
+# wird von hier aus abgeleitet — nicht mit voller Adresse eingetragen. Ein fest
+# verdrahteter Pfad ueberlebt kein Umbenennen und keinen anderen Rechner; genau daran
+# sind hier schon zwei Skripte gescheitert (behoben 24.08.2026).
+HIER = os.path.dirname(os.path.abspath(__file__))
+WERKSTATT = os.path.dirname(HIER)
+
 JAHR = "2026"
 BASIS = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}"
-GENERATOR = "/Users/markuskoelbl/Documents/Claude/xrechnung-generator"
+GENERATOR = os.path.join(WERKSTATT, "xrechnung-generator")
 DOWNLOADS = os.path.expanduser("~/Downloads")
 # Fester Ablageort für Kontoauszüge — Markus' eigenes Archiv, existiert dort seit 2018.
 KONTO_ORDNER = f"/Users/_Markus/_Büro/_Steuer_Finanzen/{JAHR}"
