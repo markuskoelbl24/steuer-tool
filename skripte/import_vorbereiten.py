@@ -10,16 +10,20 @@ Holt selbstständig:
 
 Damit muss nur noch im Steuer-Tool „⤴ Dateien importieren" -> Ordner -> alles auswählen.
 """
-import json, os, re, glob, shutil, time
+import json, os, re, glob, shutil, time, datetime
 
-# Wo dieses Skript selbst liegt. Alles, was im selben Werkstatt-Ordner nebenan steht,
+# Wo dieses Skript selbst liegt. Alles, was im Claude-Ordner nebenan steht,
 # wird von hier aus abgeleitet — nicht mit voller Adresse eingetragen. Ein fest
 # verdrahteter Pfad ueberlebt kein Umbenennen und keinen anderen Rechner; genau daran
-# sind hier schon zwei Skripte gescheitert (behoben 24.08.2026).
+# sind hier schon zwei Skripte gescheitert (behoben 24.08.2026). Liegt in skripte/,
+# also zwei Ebenen hoch bis zum Claude-Ordner.
 HIER = os.path.dirname(os.path.abspath(__file__))
-WERKSTATT = os.path.dirname(HIER)
+WERKSTATT = os.path.dirname(os.path.dirname(HIER))
 
-JAHR = "2026"
+# Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
+# Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
+# Vorjahr zurückstellen, dann wieder normal.
+JAHR = str(datetime.date.today().year)
 BASIS = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}"
 GENERATOR = os.path.join(WERKSTATT, "xrechnung-generator")
 DOWNLOADS = os.path.expanduser("~/Downloads")

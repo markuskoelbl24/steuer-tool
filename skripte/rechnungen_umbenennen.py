@@ -15,11 +15,15 @@ Zwei Sicherheitsregeln:
     Lieber ein Name, den Markus noch von Hand fertigmacht, als ein falscher.
   - Nie überschreiben: bei Namenskollision haengt sich " (2)", " (3)", ... an.
 """
-import os, re, sys, glob, unicodedata, warnings
+import os, re, sys, glob, unicodedata, warnings, datetime
 warnings.filterwarnings("ignore")
 import pdfplumber
 
-ORDNER = "/Users/_Markus/_Büro/_Rechnungen/_Käufe/_2026"
+# Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
+# Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
+# Vorjahr zurückstellen, dann wieder normal.
+ORDNER = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{datetime.date.today().year}"
+os.makedirs(ORDNER, exist_ok=True)
 LOS = '--los' in sys.argv
 
 # Bekannte Händler: Token -> Suchbegriffe, die im RECHNUNGSTEXT auftauchen.
@@ -43,6 +47,41 @@ HAENDLER = {
 # Neuer Eintrag hier -> Gegenstück in belege_uebersicht.py (ANZEIGENAME_TOKEN) ergänzen,
 # sonst erkennt das Skript den umbenannten Beleg beim nächsten Lauf nicht wieder.
 ANZEIGENAME = {'thomann': 'Musikequipment'}
+
+# Neue Wiederkehrer (Abos, regelmäßige Händler) selbst eintragen, ohne dieses
+# Skript anzufassen — Format im Dateikopf. Ergänzt HAENDLER/ANZEIGENAME oben.
+HAENDLER_ERKENNUNG_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/haendler_erkennung.txt"
+
+
+def norm(s):
+    s = unicodedata.normalize('NFKD', s or '').encode('ascii', 'ignore').decode()
+    return re.sub(r'[^a-z0-9]', '', s.lower())
+
+
+def _lies_haendler_erkennung():
+    neu_h, neu_a = {}, {}
+    if not os.path.exists(HAENDLER_ERKENNUNG_DATEI):
+        return neu_h, neu_a
+    for zeile in open(HAENDLER_ERKENNUNG_DATEI, encoding='utf-8'):
+        zeile = zeile.split('#')[0].strip()
+        if not zeile:
+            continue
+        teile = [t.strip() for t in zeile.split('|')]
+        if len(teile) < 2 or not teile[1]:
+            print(f"  ! haendler_erkennung.txt: Zeile übersprungen (braucht Token + Suchbegriffe): {zeile}")
+            continue
+        tok = norm(teile[0])
+        neu_h[tok] = [k.strip().lower() for k in teile[1].split(',') if k.strip()]
+        if len(teile) > 2 and teile[2]:
+            neu_a[tok] = teile[2]
+    return neu_h, neu_a
+
+
+_neu_h, _neu_a = _lies_haendler_erkennung()
+if _neu_h:
+    print(f"  {len(_neu_h)} Händler aus haendler_erkennung.txt übernommen: {', '.join(sorted(_neu_h))}")
+HAENDLER.update(_neu_h)
+ANZEIGENAME.update(_neu_a)
 
 # Bei "Datum" NICHT anspringen, wenn eines dieser Wörter direkt davorsteht —
 # sonst landet z. B. das Lieferdatum statt des Rechnungsdatums im Dateinamen.

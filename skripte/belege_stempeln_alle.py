@@ -6,13 +6,20 @@ Originale bleiben unverändert. Jederzeit wiederholbar: der Stempel wird aus den
 Metadaten neu erzeugt, vorhandene gestempelte Dateien werden überschrieben.
 Ein Beleg mit mehreren Buchungen (Aufteilung A+S) bekommt EINEN Stempel mit Summe.
 """
-import json, os, sys, collections
+import json, os, sys, glob, collections, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from belege_stempel import stamp_pdf, fmt_eur
 
-ORDNER = "/Users/_Markus/_Büro/_Rechnungen/_Käufe/_2026"
+# Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
+ORDNER = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{datetime.date.today().year}"
 ZIEL = os.path.join(ORDNER, "_Gestempelt")
-IMPORT = os.path.join(ORDNER, "Beleg-Pruefliste-2026-H1-import.json")
+# Per Glob statt festem Namen -> unabhängig davon, ob belege_uebersicht.py gerade
+# H1, H2 oder einen anderen Zeitraum ins Dateinamen-Etikett schreibt.
+_kand = sorted(glob.glob(os.path.join(ORDNER, "Beleg-Pruefliste-*-import.json")),
+               key=os.path.getmtime)
+if not _kand:
+    raise SystemExit("Kein Import-JSON gefunden — erst belege_uebersicht.py laufen lassen.")
+IMPORT = _kand[-1]
 
 posten = json.load(open(IMPORT, encoding='utf-8'))['posten']
 

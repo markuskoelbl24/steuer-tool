@@ -2,9 +2,10 @@
 """
 EIN Befehl für den ganzen Steuer-Durchlauf. Zum direkten Dransitzen gedacht:
 läuft interaktiv im Terminal, öffnet am Ende selbst die nächsten Fenster.
+Einfacher per Doppelklick: "Steuer vorbereiten.command" eine Ebene höher.
 
-    python3 steuer_vorbereiten.py            # 1. Halbjahr (Standard aus belege_uebersicht.py)
-    python3 steuer_vorbereiten.py 2026-12-31 # bis Jahresende
+    python3 steuer_vorbereiten.py            # bis heute
+    python3 steuer_vorbereiten.py 2026-12-31 # bis zu einem bestimmten Stichtag (Jahresende)
 
 Macht nacheinander:
   0. Rechnungen umbenennen — Vorschau zeigen, auf Zuruf wirklich umbenennen
@@ -16,14 +17,28 @@ Am Ende steht IMMER eine einzige, unmissverständliche nächste Aktion da — of
 Punkte (Prüfliste + zuordnung.txt) werden automatisch geöffnet, oder bei null offenen
 Punkten gleich der Import-Ordner und das Steuer-Tool selbst.
 """
-import os, sys, re, json, glob, subprocess
+import os, sys, re, json, glob, subprocess, datetime
 
 HIER = os.path.dirname(os.path.abspath(__file__))
-JAHR = "2026"
+# Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
+# Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
+# Vorjahr zurückstellen, dann wieder normal.
+JAHR = str(datetime.date.today().year)
 BASIS = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}"
 STEUER_FINANZEN = "/Users/_Markus/_Büro/_Steuer_Finanzen"
 IMP = os.path.join(STEUER_FINANZEN, JAHR, "_Import")
 ZUORDNUNG_DATEI = os.path.join(STEUER_FINANZEN, "zuordnung.txt")
+# Liegt in skripte/, also eine Ebene höher bis zum steuer-tool-Ordner, zwei bis Claude/.
+STEUER_TOOL = os.path.join(HIER, '..', 'steuer-tool.html')
+GENERATOR_TOOL = os.path.join(HIER, '..', '..', 'xrechnung-generator', 'xrechnung_generator.html')
+os.makedirs(BASIS, exist_ok=True)
+
+print("═" * 60)
+print(" Vorher kurz checken:")
+print(f"  • Aktueller Kontoauszug liegt in {STEUER_FINANZEN}/{JAHR}/Kontoauszüge {JAHR}/ ?")
+print(f"  • Neue Belege liegen in Rechnungen-Eingang auf dem Schreibtisch (bzw. schon in {BASIS})?")
+print(" Falls nein: erst erledigen. Sonst läuft's jetzt einfach durch.")
+print("═" * 60)
 
 
 def lauf(skript, titel):
@@ -50,27 +65,29 @@ print("── Rechnungen umbenennen " + "─" * 22)
 vorschau = subprocess.run([sys.executable, os.path.join(HIER, 'rechnungen_umbenennen.py')],
                           capture_output=True, text=True)
 print(vorschau.stdout.strip() or '(keine Ausgabe)')
-if re.search(r'würden umbenannt \((?!0\))', vorschau.stdout):
+_anzahl = re.search(r'(\d+) Datei\(en\) würden umbenannt', vorschau.stdout)
+if _anzahl and int(_anzahl.group(1)) > 0:
     antwort = input("\nJetzt wirklich umbenennen? [J/n] ").strip().lower()
     if antwort in ('', 'j', 'ja', 'y', 'yes'):
         subprocess.run([sys.executable, os.path.join(HIER, 'rechnungen_umbenennen.py'), '--los'])
 
-# ---- Optionales Enddatum durchreichen ---------------------------------------
+# ---- Enddatum setzen: übergeben, sonst automatisch heute --------------------
 if len(sys.argv) > 1 and re.match(r'^\d{4}-\d{2}-\d{2}$', sys.argv[1]):
-    p = os.path.join(HIER, 'belege_uebersicht.py')
-    s = open(p, encoding='utf-8').read()
-    j, m, t = sys.argv[1].split('-')
-    s = re.sub(r'BIS\s*=\s*datetime\.date\(\d+,\s*\d+,\s*\d+\)',
-               f'BIS    = datetime.date({int(j)}, {int(m)}, {int(t)})', s, count=1)
-    open(p, 'w', encoding='utf-8').write(s)
-    print(f"\nZeitraum bis {sys.argv[1]} gesetzt.")
+    enddatum = sys.argv[1]
+else:
+    enddatum = datetime.date.today().isoformat()
+p = os.path.join(HIER, 'belege_uebersicht.py')
+s = open(p, encoding='utf-8').read()
+j, mo, t = enddatum.split('-')
+s = re.sub(r'BIS\s*=\s*datetime\.date\(\d+,\s*\d+,\s*\d+\)',
+           f'BIS    = datetime.date({int(j)}, {int(mo)}, {int(t)})', s, count=1)
+open(p, 'w', encoding='utf-8').write(s)
+print(f"\nZeitraum bis {enddatum} gesetzt.")
 
 # ---- 1-3) Die eigentliche Kette ---------------------------------------------
 a = lauf('belege_uebersicht.py', 'Belege auswerten')
 lauf('belege_stempeln_alle.py', 'Belege stempeln')
 c = lauf('import_vorbereiten.py', 'Import vorbereiten')
-
-GENERATOR_TOOL = os.path.join(HIER, '..', 'xrechnung-generator', 'xrechnung_generator.html')
 
 # ---- Fazit: EINE klare nächste Aktion, keine Optionen -----------------------
 print("\n" + "═" * 60)
@@ -118,7 +135,7 @@ else:
     print(f"\n   NÄCHSTER SCHRITT: Öffnet sich gleich automatisch — im Steuer-Tool")
     print(f'   nur noch „⤴ Dateien importieren" → Import-Ordner → alles wählen (⌘A)')
     print(f'   → „x eindeutige jetzt buchen".')
-    ziele = [IMP, os.path.join(HIER, 'steuer-tool.html')]
+    ziele = [IMP, STEUER_TOOL]
     if tage_rechnungen is not None:
         ziele.append(GENERATOR_TOOL)
     oeffnen(*ziele)

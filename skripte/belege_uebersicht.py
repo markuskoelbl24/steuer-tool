@@ -17,9 +17,13 @@ import os, re, csv, glob, datetime, unicodedata, warnings
 warnings.filterwarnings("ignore")
 import pdfplumber
 
-ORDNER = "/Users/_Markus/_Büro/_Rechnungen/_Käufe/_2026"
+# Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
+# Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
+# Vorjahr zurückstellen, dann wieder normal.
+JAHR = datetime.date.today().year
+ORDNER = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}"
 # Fester Ablageort für Kontoauszüge — Markus' eigenes Archiv, existiert dort seit 2018.
-KONTO_ORDNER = "/Users/_Markus/_Büro/_Steuer_Finanzen/2026"
+KONTO_ORDNER = f"/Users/_Markus/_Büro/_Steuer_Finanzen/{JAHR}"
 # Kontoauszug: über alle bekannten Orte hinweg die neueste Datei gewinnt (Mtime).
 def _finde_konto():
     IMP = os.path.join(KONTO_ORDNER, "_Import")
@@ -87,8 +91,14 @@ def _lies_sonderfaelle():
             print(f"  ! sonderfaelle.txt: unbekannter Zeilentyp '{teile[0]}': {zeile}")
     return gutscheine, anteil, nur_eine_karte, fixbetrag
 
-BIS    = datetime.date(2026, 9, 2)
-AUSGABE = os.path.join(ORDNER, "Beleg-Pruefliste-2026-H1.csv")
+# Stichtag: Fallback für einen direkten Lauf dieses Skripts (Form datetime.date(J,M,T)
+# bewusst beibehalten — steuer_vorbereiten.py ersetzt genau dieses Muster bei jedem
+# Start neu, auf heute oder das übergebene Datum). Läuft dieses Skript mal direkt und
+# der Wert unten ist alt: einfach auf ein aktuelles Datum setzen, oder über
+# steuer_vorbereiten.py starten, das erledigt es automatisch.
+BIS    = datetime.date(2026, 9, 19)
+_LABEL = "H1" if BIS.month <= 6 else "H2"
+AUSGABE = os.path.join(ORDNER, f"Beleg-Pruefliste-{JAHR}-{_LABEL}.csv")
 
 
 def norm(s):
@@ -339,7 +349,7 @@ for f in sorted(glob.glob(ORDNER + "/*.pdf")):
     if not m:
         continue                                   # ohne Datum -> separat klären
     d = datetime.date(int(m[1]), int(m[2]), int(m[3]))
-    if d > BIS or d.year < 2026:
+    if d > BIS or d.year < JAHR:
         continue
     rest = re.sub(r'^\d{4}-\d{2}-\d{2}\s*', '', b)[:-4].strip()
     _roh_tok = norm(rest.split()[0]) if rest.split() else norm(rest)
@@ -637,7 +647,7 @@ with open(AUSGABE, 'w', encoding='utf-8-sig', newline='') as fh:
 I = {name: i for i, name in enumerate(kopf)}          # Spaltennamen statt Positionen
 gematcht = sum(1 for b in belege if b['ab'])
 summe = sum(eur(r[I['absetzbar_EUR']]) or 0 for r in rows)
-print(f"Belege 01.01.–30.06.2026: {len(belege)}   Buchungszeilen: {len(rows)}   Kontoabgang zugeordnet: {gematcht}")
+print(f"Belege 01.01.{JAHR}–{BIS.strftime('%d.%m.%Y')}: {len(belege)}   Buchungszeilen: {len(rows)}   Kontoabgang zugeordnet: {gematcht}")
 print(f"  absetzbar gesamt (Vorschlag): {de(round(summe, 2))} €")
 for label, test in [
     ("Buchungen S/A", lambda r: r[I['Zuordnung_S_A_privat']] in ('S', 'A') and r[I['absetzbar_EUR']] != ''),
@@ -650,7 +660,7 @@ for label, test in [
 import json
 IMPORT = AUSGABE.replace('.csv', '-import.json')
 with open(IMPORT, 'w', encoding='utf-8') as fh:
-    json.dump({'typ': 'belege', 'version': 1, 'zeitraum': '2026-01-01..2026-06-30',
+    json.dump({'typ': 'belege', 'version': 1, 'zeitraum': f'{JAHR}-01-01..{BIS.isoformat()}',
                'posten': posten_json}, fh, ensure_ascii=False, indent=1)
 print(f"\n{len(posten_json)} Buchungen im Import-JSON")
 print("CSV:   ", AUSGABE)
