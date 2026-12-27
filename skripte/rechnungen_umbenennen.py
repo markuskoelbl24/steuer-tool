@@ -2,8 +2,13 @@
 """
 Rechnungen im Belegordner automatisch auf "JJJJ-MM-TT Aussteller.pdf" umbenennen.
 
-    python3 rechnungen_umbenennen.py          # Vorschau — es wird NICHTS umbenannt
-    python3 rechnungen_umbenennen.py --los     # tatsächlich umbenennen
+    python3 rechnungen_umbenennen.py              # Vorschau, laufendes Jahr
+    python3 rechnungen_umbenennen.py --los         # tatsächlich umbenennen
+    python3 rechnungen_umbenennen.py 2026          # Vorschau für ein anderes Jahr
+    python3 rechnungen_umbenennen.py 2026 --los    # ... und umbenennen
+
+Das Jahr als viertstelliges Argument — nötig, wenn im Januar noch Belege des
+Vorjahres nachkommen. Ohne Angabe gilt das laufende Jahr.
 
 Läuft VOR belege_uebersicht.py: einfach neue PDFs unbenannt in den Belegordner legen,
 dieses Skript räumt auf, danach wie gewohnt weiter.
@@ -19,9 +24,8 @@ import os, re, sys, glob, unicodedata, warnings, datetime
 warnings.filterwarnings("ignore")
 import pdfplumber
 
-# Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
-# Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
-# Vorjahr zurückstellen, dann wieder normal.
+# Jahr aus dem heutigen Datum, oder als viertstelliges Argument übergeben
+# (Januar-Fall: Vorjahres-Belege nachtragen, ohne dieses Skript zu ändern).
 KAEUFE = "/Users/_Markus/_Büro/_Rechnungen/_Käufe"
 
 
@@ -40,7 +44,8 @@ def _jahresordner(jahr):
     return pfad
 
 
-ORDNER = _jahresordner(datetime.date.today().year)
+_JAHR_ARG = next((a for a in sys.argv[1:] if re.fullmatch(r'\d{4}', a)), None)
+ORDNER = _jahresordner(int(_JAHR_ARG) if _JAHR_ARG else datetime.date.today().year)
 LOS = '--los' in sys.argv
 
 # Bekannte Händler: Token -> Suchbegriffe, die im RECHNUNGSTEXT auftauchen.

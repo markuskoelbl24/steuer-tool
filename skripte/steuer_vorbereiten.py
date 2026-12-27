@@ -20,11 +20,16 @@ Punkten gleich der Import-Ordner und das Steuer-Tool selbst.
 import os, sys, re, json, glob, subprocess, datetime
 
 HIER = os.path.dirname(os.path.abspath(__file__))
-# Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
-# Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
-# Vorjahr zurückstellen, dann wieder normal.
-JAHR = str(datetime.date.today().year)
-BASIS = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}"
+# Jahr aus dem Stichtag-Argument (z. B. 2026-12-31), sonst aus dem heutigen Datum.
+# Wichtig für den Januar: ohne das liefe der Abschluss für 2026 stillschweigend auf
+# den Ordnern von 2027.
+_STICHTAG = next((a for a in sys.argv[1:] if re.match(r'^\d{4}-\d{2}-\d{2}$', a)), None)
+JAHR = _STICHTAG[:4] if _STICHTAG else str(datetime.date.today().year)
+# Das laufende Jahr schreibt Markus mit Unterstrich (_2026), ältere ohne — beide zulassen,
+# sonst entsteht ein zweiter, leerer Ordner.
+_KAEUFE = "/Users/_Markus/_Büro/_Rechnungen/_Käufe"
+BASIS = next((p for p in (os.path.join(_KAEUFE, f"_{JAHR}"), os.path.join(_KAEUFE, JAHR))
+              if os.path.isdir(p)), os.path.join(_KAEUFE, f"_{JAHR}"))
 STEUER_FINANZEN = "/Users/_Markus/_Büro/_Steuer_Finanzen"
 IMP = os.path.join(STEUER_FINANZEN, JAHR, "_Import")
 ZUORDNUNG_DATEI = os.path.join(STEUER_FINANZEN, "zuordnung.txt")
@@ -62,20 +67,17 @@ def oeffnen(*pfade):
 
 # ---- 0) Rechnungen umbenennen — Vorschau, dann auf Zuruf wirklich -----------
 print("── Rechnungen umbenennen " + "─" * 22)
-vorschau = subprocess.run([sys.executable, os.path.join(HIER, 'rechnungen_umbenennen.py')],
+vorschau = subprocess.run([sys.executable, os.path.join(HIER, 'rechnungen_umbenennen.py'), JAHR],
                           capture_output=True, text=True)
 print(vorschau.stdout.strip() or '(keine Ausgabe)')
 _anzahl = re.search(r'(\d+) Datei\(en\) würden umbenannt', vorschau.stdout)
 if _anzahl and int(_anzahl.group(1)) > 0:
     antwort = input("\nJetzt wirklich umbenennen? [J/n] ").strip().lower()
     if antwort in ('', 'j', 'ja', 'y', 'yes'):
-        subprocess.run([sys.executable, os.path.join(HIER, 'rechnungen_umbenennen.py'), '--los'])
+        subprocess.run([sys.executable, os.path.join(HIER, 'rechnungen_umbenennen.py'), JAHR, '--los'])
 
 # ---- Enddatum setzen: übergeben, sonst automatisch heute --------------------
-if len(sys.argv) > 1 and re.match(r'^\d{4}-\d{2}-\d{2}$', sys.argv[1]):
-    enddatum = sys.argv[1]
-else:
-    enddatum = datetime.date.today().isoformat()
+enddatum = _STICHTAG or datetime.date.today().isoformat()
 p = os.path.join(HIER, 'belege_uebersicht.py')
 s = open(p, encoding='utf-8').read()
 j, mo, t = enddatum.split('-')
