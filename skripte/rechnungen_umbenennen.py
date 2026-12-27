@@ -54,13 +54,19 @@ LOS = '--los' in sys.argv
 HAENDLER = {
     'ionos':               ['ionos', '1&1', '1und1'],
     'telekom':             ['telekom'],
-    'apple':               ['apple', 'itunes'],
+    # Nicht bloß 'apple': das steht auch als ARTIKEL auf fremden Rechnungen
+    # ("Apple Pencil" bei Conrad) — die wurde dadurch als Apple-Rechnung benannt.
+    # Diese drei stehen nur auf Rechnungen, die Apple selbst ausstellt.
+    'apple':               ['apple distribution', 'apple account', 'itunes'],
     'thomann':             ['thomann'],
     'musicstore':          ['music store', 'musicstore'],
     'musicnotes':          ['musicnotes'],
     'noten':               ['stretta'],
     'visitenkarten':       ['flyeralarm', 'wirmachendruck', 'onlineprinters'],
-    'dhl':                 ['dhl'],
+    # Portobelege kommen von der Deutschen Post, nicht von DHL — das Wort "DHL" steht
+    # dort nirgends. Als Suchwort traf 'dhl' deshalb NUR fremde Rechnungen, die DHL als
+    # Versandart nennen (Kosmetik, Kleidung, Elektronik) und wurden als Porto gebucht.
+    'dhl':                 ['deutsche post', 'dhl paket', 'dhl.de'],
     'claudeai':            ['anthropic'],
     'dreamland':           ['dreamland', 'musical company'],
     'landesjugendpopchor': ['landesjugendpopchor', 'popchor'],
@@ -127,9 +133,41 @@ def normwort(s):
     return re.sub(r'[^a-z]', '', s.lower())
 
 
+def _gueltig(datum):
+    """'2026-04-00' ist kein Datum. Stufe 4-6 bauen den String ohne Kalenderprüfung
+    zusammen — ohne diesen Filter landet ein unmöglicher Tag im Dateinamen und
+    belege_uebersicht.py steigt beim Einlesen aus."""
+    try:
+        datetime.date(*(int(x) for x in datum.split('-')))
+        return True
+    except Exception:
+        return False
+
+
 def finde_datum(txt):
     """Eindeutiges Rechnungsdatum finden. Uneindeutig oder nichts gefunden -> None,
     lieber nichts vorschlagen als raten."""
+    datum = _finde_datum_roh(txt)
+    if datum and _gueltig(datum):
+        return datum
+    # Gesperrte Schrift: pdfplumber schiebt Leerzeichen MITTEN in die Zahl
+    # ("Rechnungsdatum 2 0.04.2026" bei der Deutschen Post). Dann findet Stufe 1 nichts
+    # und Stufe 5 liest "0.04.2026" = Tag 0. Zweiter Versuch auf gekittetem Text:
+    # Leerzeichen zwischen zwei Ziffern weg. Nur hier, nicht bei den Beträgen —
+    # dort würde aus "Menge 1 2,70 €" sonst 12,70 €.
+    # Nur die beschrifteten Stufen: Kitten klebt in Tabellen auch Zahlen zusammen, die
+    # nichts miteinander zu tun haben ("Kundennr. Rechnungsnr. Datum" bei A.T.U wird zu
+    # 2576686117128643117.11.2026). Die ungerichteten Stufen würden dann aus Versehen
+    # das Bestelldatum nehmen — lieber gar kein Datum vorschlagen.
+    gekittet = re.sub(r'(?<=\d)[ \t](?=\d)', '', txt)
+    if gekittet != txt:
+        datum = _finde_datum_roh(gekittet, nur_label=True)
+        if datum and _gueltig(datum):
+            return datum
+    return None
+
+
+def _finde_datum_roh(txt, nur_label=False):
     low = txt.lower()
     # 1) explizit "Rechnungsdatum: …" — höchste Sicherheit, numerisch oder ausgeschrieben.
     # Auch zusammengezogene Beschriftungen zählen dazu ("Rechnungs-/Lieferdatum" bei A.T.U,
@@ -161,6 +199,8 @@ def finde_datum(txt):
     m = re.search(r'\brechnung\b\D{0,10}' + WORT, low)
     if m:
         return _baue_datum_wort(m)
+    if nur_label:
+        return None          # ungerichtete Stufen 4-6 nur auf dem Originaltext
     # 4) ISO-Datum irgendwo im Text, wenn es nur EIN eindeutiges gibt
     iso = {m.group(0) for m in re.finditer(r'\b20\d{2}-\d{2}-\d{2}\b', txt)}
     if len(iso) == 1:
@@ -172,7 +212,9 @@ def finde_datum(txt):
             for m in re.finditer(r'\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b', low)}
     if len(alle) == 1:
         t, mo, j = alle.pop()
-        return f"{j}-{int(mo):02d}-{int(t):02d}"
+        kand = f"{j}-{int(mo):02d}-{int(t):02d}"
+        if _gueltig(kand):              # sonst weiter zu Stufe 6 statt aufzugeben
+            return kand
     # 6) "25. August 2026" irgendwo im Text, wenn es nur EIN eindeutiges Datum gibt
     alle_wort = {(m.group(1), MONATE[m.group(2)], m.group(3)) for m in re.finditer(WORT, low)}
     if len(alle_wort) == 1:
@@ -229,9 +271,36 @@ def _baue_datum_wort(m, off=1):
     return f"{j}-{monat:02d}-{int(t):02d}"
 
 
+# Ein bekannter Name kann auf einer FREMDEN Rechnung stehen: als Versandart
+# ("Lieferung: DHL Standard" auf der Kosmetik-Rechnung), als Zahlungsweg
+# ("Bezahlt mit Apple Pay") oder als Artikel ("Apple Pencil" auf der Conrad-Rechnung).
+# Dann ist er nicht der Aussteller. Solche Fundstellen zählen nicht mit.
+HAENDLER_SPERRKONTEXT = re.compile(
+    r'lieferung|lieferart|liefert|geliefert|versandart|versanddienst|versandweg'
+    r'|versendung|versendet|verschickt|zustellung|paketdienst|transport'
+    r'|bezahlt mit|bezahlung mit|zahlungsart|zahlungsmittel|zahlungsweise'
+    # Manche Shops hängen die englische Übersetzung an ("the delivery was by
+    # standard … by Deutsche Post") — ohne diese Wörter rutscht der Versanddienst
+    # über die zweite Fassung doch noch durch.
+    r'|delivery|shipping|shipped|dispatch|paid with|payment method')
+# Fenster davor, in dem ein Sperrwort zählt. Großzügig, weil der Hinweis weit weg stehen
+# kann ("Versendung erfolgte per Standard am 31.08.2026 10:09:35 durch Deutsche Post").
+# Ungefährlich, weil EIN sauberer Fund reicht: auf der eigenen Rechnung steht der
+# Aussteller mehrfach, im Briefkopf ohne Liefer-/Zahlungsgerede davor.
+SPERR_FENSTER = 70
+
+
+def _trifft(low, kw):
+    """Kommt kw im Text vor, ohne im Liefer-/Zahlungszusammenhang zu stehen?"""
+    for m in re.finditer(re.escape(kw), low):
+        if not HAENDLER_SPERRKONTEXT.search(low[max(0, m.start() - SPERR_FENSTER):m.start()]):
+            return True
+    return False
+
+
 def finde_haendler(txt):
     low = txt.lower()
-    treffer = [tok for tok, kws in HAENDLER.items() if any(kw in low for kw in kws)]
+    treffer = [tok for tok, kws in HAENDLER.items() if any(_trifft(low, kw) for kw in kws)]
     return treffer[0] if len(treffer) == 1 else None   # mehrdeutig -> lieber nichts
 
 
@@ -253,9 +322,15 @@ APPLE_KATEGORIE = {
 def apple_produkt(txt):
     low = txt.lower()
     m = re.search(_APPLE_PRODUKT_RE, low)
-    zeile = m.group(1).strip() if m else low
+    # Ohne Warenzeile NICHT den ganzen Text durchsuchen: im Apple-Fußtext stehen
+    # "Apple Books", "App Store" und "iCloud" auf JEDER Rechnung — so wurden
+    # App-Käufe (BlitzerPro, ScreenZen) als "Buch" benannt. Lieber nur der Kopf;
+    # findet sich dort nichts, bleibt es beim neutralen "Apple".
+    zeile = m.group(1).strip() if m else low[:600]
     for stichwort, kategorie in APPLE_KATEGORIE.items():
-        if stichwort in zeile:
+        # Mit Wortgrenze: "buch" steckt sonst in "Abbuchung von Store-Guthaben" —
+        # so wurde aus jedem App-Kauf ein "Buch".
+        if re.search(r'\b' + re.escape(stichwort) + r'\b', zeile):
             return kategorie
     return None   # nichts Bekanntes erkannt -> beim allgemeinen "Apple" bleiben
 
@@ -267,9 +342,11 @@ def zielname(ordner, name):
         return ziel
     stamm, ext = os.path.splitext(name)
     n = 2
-    while os.path.exists(os.path.join(ordner, f"{stamm} ({n}){ext}")):
+    # Zählweise wie von Hand: "… 2", nicht "… (2)" — zwei Rechnungen am selben Tag
+    # beim selben Händler sind bei Markus "Ionos WebDomain 1 / 2".
+    while os.path.exists(os.path.join(ordner, f"{stamm} {n}{ext}")):
         n += 1
-    return os.path.join(ordner, f"{stamm} ({n}){ext}")
+    return os.path.join(ordner, f"{stamm} {n}{ext}")
 
 
 def main():

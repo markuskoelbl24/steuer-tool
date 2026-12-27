@@ -10,8 +10,14 @@ import json, os, sys, glob, collections, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from belege_stempel import stamp_pdf, fmt_eur
 
-# Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
-ORDNER = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{datetime.date.today().year}"
+# Automatisch aus dem heutigen Datum. Ein viertstelliges Argument schlägt es —
+# so stempelt "… 2026" auch im Januar 2027 noch die Belege von 2026.
+_JAHR_ARG = next((a for a in sys.argv[1:] if a.isdigit() and len(a) == 4), None)
+_JAHR = _JAHR_ARG or str(datetime.date.today().year)
+# Markus schreibt nur das laufende Jahr mit Unterstrich — ältere Ordner heißen "2025".
+ORDNER = next((p for p in (f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{_JAHR}",
+                           f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/{_JAHR}")
+               if os.path.isdir(p)), f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{_JAHR}")
 ZIEL = os.path.join(ORDNER, "_Gestempelt")
 # Per Glob statt festem Namen -> unabhängig davon, ob belege_uebersicht.py gerade
 # H1, H2 oder einen anderen Zeitraum ins Dateinamen-Etikett schreibt.

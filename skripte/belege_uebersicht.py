@@ -13,15 +13,21 @@ Wichtig:
 - Kontoabgang != Rechnungssumme != absetzbar  -> drei getrennte Spalten.
 - Privatzeilen des Kontoauszugs werden nur durchlaufen und verworfen, nie ausgegeben.
 """
-import os, re, csv, glob, datetime, unicodedata, warnings
+import os, re, sys, csv, glob, datetime, unicodedata, warnings
 warnings.filterwarnings("ignore")
 import pdfplumber
 
 # Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
 # Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
 # Vorjahr zurückstellen, dann wieder normal.
-JAHR = datetime.date.today().year
-ORDNER = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}"
+# Viertstelliges Argument schlägt das heutige Jahr: "belege_uebersicht.py 2026" wertet
+# auch im Januar 2027 noch 2026 aus (steuer_vorbereiten.py gibt es automatisch mit).
+_JAHR_ARG = next((a for a in sys.argv[1:] if re.fullmatch(r'\d{4}', a)), None)
+JAHR = int(_JAHR_ARG) if _JAHR_ARG else datetime.date.today().year
+# Markus schreibt nur das laufende Jahr mit Unterstrich — ältere Ordner heißen "2025".
+ORDNER = next((p for p in (f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}",
+                           f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/{JAHR}")
+               if os.path.isdir(p)), f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}")
 # Fester Ablageort für Kontoauszüge — Markus' eigenes Archiv, existiert dort seit 2018.
 KONTO_ORDNER = f"/Users/_Markus/_Büro/_Steuer_Finanzen/{JAHR}"
 # Kontoauszug: über alle bekannten Orte hinweg die neueste Datei gewinnt (Mtime).
@@ -131,9 +137,13 @@ ALIAS = {
     'blitzerpro': ['apple', 'itunes'], 'blitzerpro2': ['apple', 'itunes'],
     'screenzen': ['apple', 'itunes'],
     'telekom': ['telekom'], 'ionos': ['ionos', '1u1', '1und1'],
+    # Derselbe Anbieter: hieß früher 360 Wallstreet, jetzt Finanzleben. Im Kontoauszug
+    # stehen je nach Monat beide Namen, deshalb beide Suchbegriffe.
+    'finanzleben': ['wallstreet', 'finanzleben'],
     '360wallstreet': ['wallstreet'], '360': ['wallstreet'],
     'districtv': ['district'], 'distictv': ['district'],
-    'dhl': ['dhl'], 'versandmarke': ['dhl', 'post'],
+    'dhl': ['dhl', 'post'], 'versandmarke': ['dhl', 'post'],
+    'horbuch': ['apple', 'itunes'], 'appleguthaben': ['apple', 'itunes'],
     'dreamland': ['musicalcompany', 'dreamland'],
     'shopapotheke': ['apotheke'], 'musicnotes': ['musicnotes'],
     'immocation': ['immocation', 'digistore', 'elopage'],
@@ -147,7 +157,7 @@ ALIAS = {
 
 # Zahlung aus Apple-Store-Guthaben: taucht im Bankauszug NICHT auf.
 # Abflussdatum = Kaufdatum des Belegs, Zahlungsart 'G'.
-GUTHABEN = {'apple', 'icloud', 'blitzerpro', 'blitzerpro2', 'screenzen'}
+GUTHABEN = {'apple', 'icloud', 'blitzerpro', 'blitzerpro2', 'screenzen', 'horbuch'}
 
 # ---- Vorschlag: Zuordnung / Kategorie / buchen -------------------------------
 # ('S'|'A'|'privat', Kategorie, buchen, Notiz, Sicherheit)

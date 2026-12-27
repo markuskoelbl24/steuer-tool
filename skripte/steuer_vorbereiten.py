@@ -48,7 +48,9 @@ print("═" * 60)
 
 def lauf(skript, titel):
     print(f"\n── {titel} " + "─" * max(0, 46 - len(titel)))
-    r = subprocess.run([sys.executable, os.path.join(HIER, skript)],
+    # JAHR mitgeben: sonst nehmen die Folgeskripte das HEUTIGE Jahr. Im Januar
+    # 2027 mit Stichtag 2026 schauten sie sonst in den Ordner _2027 und fanden nichts.
+    r = subprocess.run([sys.executable, os.path.join(HIER, skript), JAHR],
                        capture_output=True, text=True)
     aus = (r.stdout or '') + (r.stderr or '')
     # Rauschen der PDF-Bibliothek unterdrücken
