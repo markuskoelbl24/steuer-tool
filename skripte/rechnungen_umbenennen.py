@@ -22,8 +22,25 @@ import pdfplumber
 # Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
 # Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
 # Vorjahr zurückstellen, dann wieder normal.
-ORDNER = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{datetime.date.today().year}"
-os.makedirs(ORDNER, exist_ok=True)
+KAEUFE = "/Users/_Markus/_Büro/_Rechnungen/_Käufe"
+
+
+def _jahresordner(jahr):
+    """Markus schreibt das laufende Jahr mit Unterstrich (_2026, steht dadurch oben),
+    ältere ohne (2025). Angelegte Vorjahres-/Folgeordner können beides sein — darum
+    beide Schreibweisen suchen, statt stumm eine zweite, leere Variante anzulegen.
+    (Genau das wäre am 01.01.2027 passiert: Ordner "2027" existierte schon, das Skript
+    hätte "_2027" erzeugt und "nichts zu tun" gemeldet.)"""
+    for name in (f"_{jahr}", f"{jahr}"):
+        pfad = os.path.join(KAEUFE, name)
+        if os.path.isdir(pfad):
+            return pfad
+    pfad = os.path.join(KAEUFE, f"_{jahr}")
+    os.makedirs(pfad, exist_ok=True)
+    return pfad
+
+
+ORDNER = _jahresordner(datetime.date.today().year)
 LOS = '--los' in sys.argv
 
 # Bekannte Händler: Token -> Suchbegriffe, die im RECHNUNGSTEXT auftauchen.
@@ -232,6 +249,7 @@ def zielname(ordner, name):
 
 
 def main():
+    print(f"Ordner: {ORDNER}")   # sichtbar machen, auf welches Jahr geschaut wird
     kandidaten = [f for f in sorted(glob.glob(os.path.join(ORDNER, "*.pdf")) +
                                      glob.glob(os.path.join(ORDNER, "*.PDF")))
                   if not re.match(r'^\d{4}-\d{2}-\d{2}\s', os.path.basename(f))]
