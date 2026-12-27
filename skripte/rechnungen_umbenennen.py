@@ -118,7 +118,8 @@ MONATE = {'januar': 1, 'jan': 1, 'februar': 2, 'feb': 2, 'märz': 3, 'maerz': 3,
           'oktober': 10, 'okt': 10, 'november': 11, 'nov': 11, 'dezember': 12, 'dez': 12}
 _MONAT_RE = '|'.join(sorted(MONATE, key=len, reverse=True))   # lang vor kurz, sonst frisst "mai" den Anfang von "märz" o.ä. nie — Sicherheit halber sortiert
 NUM = r'(\d{1,2})\.(\d{1,2})\.(\d{2,4})'                      # 25.08.2026
-WORT = r'(\d{1,2})\.\s*(' + _MONAT_RE + r')\.?\s*(\d{4})'     # 25. August 2026
+# Punkt hinter dem Tag optional: Amazon schreibt "21 Dez 2026" ohne, Apple "25. August 2026" mit.
+WORT = r'(\d{1,2})\.?\s*(' + _MONAT_RE + r')\.?\s*(\d{4})'    # 25. August 2026 / 21 Dez 2026
 
 
 def normwort(s):
@@ -130,11 +131,15 @@ def finde_datum(txt):
     """Eindeutiges Rechnungsdatum finden. Uneindeutig oder nichts gefunden -> None,
     lieber nichts vorschlagen als raten."""
     low = txt.lower()
-    # 1) explizit "Rechnungsdatum: …" — höchste Sicherheit, numerisch oder ausgeschrieben
-    m = re.search(r'rechnungsdatum\D{0,15}' + NUM, low)
+    # 1) explizit "Rechnungsdatum: …" — höchste Sicherheit, numerisch oder ausgeschrieben.
+    # Auch zusammengezogene Beschriftungen zählen dazu ("Rechnungs-/Lieferdatum" bei A.T.U,
+    # "Rechnungsdatum /Lieferdatum" bei Amazon): fängt es mit "rechnungs" an und endet auf
+    # "datum", ist es das Rechnungsdatum — Liefer-/Bestelldatum allein bleibt gesperrt (2).
+    RDAT = r'rechnungs[\w\s/.-]{0,12}datum'
+    m = re.search(RDAT + r'\D{0,15}' + NUM, low)
     if m:
         return _baue_datum(m)
-    m = re.search(r'rechnungsdatum\D{0,15}' + WORT, low)
+    m = re.search(RDAT + r'\D{0,15}' + WORT, low)
     if m:
         return _baue_datum_wort(m)
     # 2) "…datum: …", aber nicht Liefer-/Fällig-/Bestelldatum etc. — und nicht der
@@ -174,6 +179,20 @@ def finde_datum(txt):
         t, mo, j = alle_wort.pop()
         return f"{j}-{int(mo):02d}-{int(t):02d}"
     return None
+
+
+def datum_aus_dateiname(name):
+    """Letzte Rettung, wenn im Text mehrere Daten nebeneinander stehen (z. B. Rechnungs-
+    und Leistungsdatum in einer Tabellenzeile, die beim Auslesen zerfällt): viele Händler
+    setzen das Rechnungsdatum in den Dateinamen. Nur bei genau EINEM Datum im Namen."""
+    # Kein \b als Grenze: im Dateinamen steht oft ein Unterstrich davor
+    # ("RE14952_17.09.2026"), und _ zählt als Wortzeichen — \b greift dort nicht.
+    treffer = set()
+    for m in re.finditer(r'(?<!\d)(20\d{2})-(\d{2})-(\d{2})(?!\d)', name):
+        treffer.add((m.group(1), m.group(2), m.group(3)))
+    for m in re.finditer(r'(?<!\d)(\d{1,2})\.(\d{1,2})\.(20\d{2})(?!\d)', name):
+        treffer.add((m.group(3), f"{int(m.group(2)):02d}", f"{int(m.group(1)):02d}"))
+    return "-".join(treffer.pop()) if len(treffer) == 1 else None
 
 
 def _gesperrt(vorwort):
@@ -263,6 +282,7 @@ def main():
         return
 
     voll, teil, offen = [], [], []
+    aus_name = 0
     for pfad in kandidaten:
         alt = os.path.basename(pfad)
         try:
@@ -273,6 +293,10 @@ def main():
             continue
 
         datum = finde_datum(txt)
+        if not datum:
+            datum = datum_aus_dateiname(alt)
+            if datum:
+                aus_name += 1
         haendler = finde_haendler(txt)
 
         if datum and haendler:
@@ -305,6 +329,8 @@ def main():
 
     if not LOS:
         print(f"\n{len(voll) + len(teil)} Datei(en) würden umbenannt, {len(offen)} bleiben unangetastet.")
+        if aus_name:
+            print(f"Bei {aus_name} davon stammt das Datum aus dem Dateinamen (im Text standen mehrere) — kurz gegenprüfen.")
         print("Vorschau — nichts wurde verändert. Mit --los tatsächlich umbenennen.")
         return
 
