@@ -51,6 +51,11 @@ KONTO  = _finde_konto()
 SONDERFAELLE_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/sonderfaelle.txt"
 
 
+# Teilbetrag für GENAU EINEN Beleg (Datum + Händler): nur einzelne Artikel der Rechnung
+# sind betrieblich. ANTEIL/NUR_EINE_KARTE gelten dagegen für jeden Beleg des Händlers.
+TEILBETRAG = {}
+
+
 def _lies_sonderfaelle():
     gutscheine, anteil, nur_eine_karte, fixbetrag = [], {}, {}, {}
     if not os.path.exists(SONDERFAELLE_DATEI):
@@ -76,6 +81,13 @@ def _lies_sonderfaelle():
                 continue
             gutscheine.append(dict(datum=d, tok=norm(teile[2]), rechnung=rech, gutschein=gut,
                                     notiz=(teile[5] if len(teile) > 5 else ''), benutzt=False))
+        elif typ == 'TEILBETRAG':
+            try:
+                d = datetime.date(*map(int, teile[1].split('-')))
+                TEILBETRAG[(d, norm(teile[2]))] = (float(teile[3].replace('.', '').replace(',', '.')),
+                                                   teile[4] if len(teile) > 4 else '')
+            except Exception:
+                print(f"  ! sonderfaelle.txt: TEILBETRAG-Zeile unlesbar (Datum | Händler | Betrag | Notiz): {zeile}")
         elif typ == 'ANTEIL':
             if len(teile) < 3:
                 print(f"  ! sonderfaelle.txt: ANTEIL-Zeile übersprungen (braucht 2 Felder): {zeile}")
@@ -145,11 +157,11 @@ ALIAS = {
     'dhl': ['dhl', 'post'], 'versandmarke': ['dhl', 'post'],
     'horbuch': ['apple', 'itunes'], 'appleguthaben': ['apple', 'itunes'],
     'dreamland': ['musicalcompany', 'dreamland'],
-    'shopapotheke': ['apotheke'], 'musicnotes': ['musicnotes'],
+    'shopapotheke': ['apotheke'], 'stimmpflege': ['apotheke'], 'musicnotes': ['musicnotes'],
     'immocation': ['immocation', 'digistore', 'elopage'],
     'menshealth': ['motorpresse', 'menshealth', 'presseve'],
     'einhorn': ['einhorn'], 'haargel': ['amazon'],
-    'claude': ['anthropic', 'claude'], 'noten': ['stretta', 'noten', 'musicnotes'],
+    'claude': ['anthropic', 'claude'], 'noten': ['stretta', 'noten', 'musicnotes', 'virtualsheet'],
     'visitenkarten': ['flyeralarm', 'wirmachendruck', 'onlineprinters', 'druck'],
     'landesjugendpopchor': ['popchor', 'landesjugend'],
     'liftkarte': [], 'parkticket': [], 'mittagessen': [], 'bescheinigung': [],
@@ -572,11 +584,17 @@ for bel in sorted(belege, key=lambda x: (x['datum'], x['datei'])):
         notiz = (notiz + ' · ' if notiz else '') + (
             f"davon {de(bel['gutschein'])} € Gutschein (Kontoabgang nur {de(bel['zahl'])} €)"
             + (f" — {bel['gutschein_notiz']}" if bel.get('gutschein_notiz') else ""))
-    if bel.get('gutschein_fehlt'):
+    teil = TEILBETRAG.get((bel['datum'], bel['tok']))
+    # Privates wird nicht gebucht, und ein Teilbetrag ist schon von Hand gerechnet:
+    # in beiden Fällen ist die Gutschein-Warnung gegenstandslos.
+    if bel.get('gutschein_fehlt') and buchen == 'ja' and not teil:
         sicher = 'PRÜFEN'
         notiz = (notiz + ' · ' if notiz else '') + (
             f"Rechnung nennt einen Gutschein (ca. {de(bel['gutschein_fehlt'])} €), "
             f"er steht aber nicht in sonderfaelle.txt — Zeile ergänzen, sonst wird zu wenig abgesetzt")
+    if teil and buchen == 'ja':
+        basis = teil[0]
+        notiz = (notiz + ' · ' if notiz else '') + f"nur {de(basis)} € von {de(bel['betrag'])} €" + (f": {teil[1]}" if teil[1] else '')
     # Nur eine von mehreren Karten absetzbar
     if bel['tok'] in NUR_EINE_KARTE and buchen == 'ja':
         basis = NUR_EINE_KARTE[bel['tok']]

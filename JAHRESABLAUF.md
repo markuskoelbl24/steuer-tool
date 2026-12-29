@@ -117,7 +117,7 @@ Drei Selbstbedienungs-Dateien in `_Steuer_Finanzen/`, alle ohne Python-Kenntniss
 - **`zuordnung.txt`** — neuer Händler, einfacher Fall (S/A/privat + Kategorie).
   Blind selbst ergänzen, kein Abstimmungsbedarf.
 - **`sonderfaelle.txt`** — Fälle mit echtem Betrag (Gutschein, Anteil, nur eine
-  Karte aus einer Sammelrechnung, Fixbetrag). Format steht im Dateikopf, aber
+  Karte aus einer Sammelrechnung, Teilbetrag, Fixbetrag). Format steht im Dateikopf, aber
   bewusst nicht blind ergänzen — hier lohnt sich kurz Rücksprache.
 
 </details>
