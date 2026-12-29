@@ -187,7 +187,7 @@ VORSCHLAG = {
     'dreamland':    ('S', 'Fortbildung', 'ja', 'S, nur EINE Karte (siehe NUR_EINE_KARTE) — Rechnung umfasst mehrere Karten', 'sicher'),
     '360wallstreet': ('privat', '', 'NEIN', 'Börsendienst: Kosten der Kapitalanlage sind wegen Sparer-Pauschbetrag NICHT abziehbar (§20 Abs.9)', 'sicher'),
     '360':          ('privat', '', 'NEIN', 'Börsendienst: nicht abziehbar (§20 Abs.9)', 'sicher'),
-    'immocation':   ('', '', 'NEIN', 'OFFEN FÜR STEUERBERATER: Immobilienkurs, evtl. vorab entstandene Werbungskosten V+V. Bewusst NICHT gebucht — das Tool hat noch keinen V+V-Topf', 'Steuerberater'),
+    'immocation':   ('privat', '', 'NEIN', 'Immobilienkurs: nicht absetzbar (geklärt 29.12.2026)', 'sicher'),
     'menshealth':   ('privat', '', 'NEIN', 'Allgemeine Zeitschrift', 'sicher'),
     'shopapotheke': ('privat', '', 'NEIN', '', 'sicher'),
     'haargel':      ('privat', '', 'NEIN', '', 'sicher'),
