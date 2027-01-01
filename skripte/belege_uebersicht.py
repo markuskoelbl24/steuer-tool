@@ -411,7 +411,21 @@ for f in sorted(glob.glob(ORDNER + "/*.pdf")):
         # nicht raten, sondern melden.
         bel['gutschein_fehlt'] = gutschein_im_pdf(txt)
     bel['zahl'] = round((bel['betrag'] or 0) - bel.get('gutschein', 0), 2) or bel['betrag']
+    bel['text'] = re.sub(r'\s+', '', txt)
     belege.append(bel)
+
+# Dieselbe Rechnung zweimal abgelegt (Wortlaut identisch): nur eine zählt. Sonst wird doppelt
+# gebucht, und die zweite nimmt dem nächsten Monat auch noch den Kontoabgang weg. Fotos haben
+# kaum Text und bleiben außen vor.
+_erste, doppelte = {}, []
+for bel in sorted(belege, key=lambda b: (len(b['datei']), b['datei'])):
+    if len(bel['text']) >= 200 and bel['text'] in _erste:
+        bel['doppelt_von'] = _erste[bel['text']]
+        doppelte.append(bel)
+        print(f"  ! Doppelt: {bel['datei']} ist dieselbe Rechnung wie {bel['doppelt_von']} — wird nicht gebucht")
+    else:
+        _erste[bel['text']] = bel['datei']
+belege = [b for b in belege if 'doppelt_von' not in b]
 
 ungenutzt = [g for g in GUTSCHEINE if not g['benutzt']]
 for g in ungenutzt:
@@ -550,6 +564,9 @@ for bel in sorted(belege, key=lambda x: x['datum']):
 nr = 0
 rows = []
 posten_json = []
+for bel in doppelte:                       # erst nach dem Kontoabgleich wieder dazu
+    bel['ab'], bel['match'] = None, ''
+belege += doppelte
 for bel in sorted(belege, key=lambda x: (x['datum'], x['datei'])):
     z, kat, buchen, notiz, sicher = VORSCHLAG.get(bel['tok'], ('', '', '?', 'nicht zugeordnet — bitte einordnen', 'PRÜFEN'))
     if 'Gutschrift' in bel['typ']:
@@ -560,6 +577,9 @@ for bel in sorted(belege, key=lambda x: (x['datum'], x['datei'])):
     if 'Ticket' in bel['typ'] and 'Rechnung' not in bel['typ'] and 'Bon' not in bel['typ']:
         buchen, sicher = 'NEIN', 'sicher'
         notiz = 'Eintrittskarte, kein Zahlbeleg — gebucht wird die zugehörige Rechnung'
+    if bel.get('doppelt_von'):
+        buchen, sicher = 'NEIN', 'sicher'
+        notiz = f"DOPPELT — dieselbe Rechnung wie {bel['doppelt_von']}, kann gelöscht werden"
     # Fremdwährungsrechnung ohne Kontoabgang: der Betrag auf dem Beleg ist NICHT in Euro.
     if bel.get('fremd') and not bel['ab']:
         sicher = 'PRÜFEN'

@@ -24,7 +24,9 @@ BACKUP = os.path.join(STEUER_FINANZEN, '_Backup')
 GIGS = os.path.join(BUERO, '_Rechnungen', '_Gigs')
 UNTERLAGEN = os.path.join(REGELN, 'unterlagen.txt')
 EINGANG = os.path.expanduser('~/Desktop/Rechnungen-Eingang')
-LANDEPLAETZE = [os.path.expanduser('~/Downloads'), os.path.expanduser('~/Desktop')]
+# Safari lädt je nach Einstellung nach iCloud Drive statt in den lokalen Ordner.
+LANDEPLAETZE = [os.path.expanduser(p) for p in
+                ('~/Downloads', '~/Library/Mobile Documents/com~apple~CloudDocs/Downloads', '~/Desktop')]
 MONATE = ['', 'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August',
           'September', 'Oktober', 'November', 'Dezember']
 HEUTE = datetime.date.today()
@@ -247,6 +249,7 @@ def ziel_fuer(pfad, jahr):
     treffer = []
     for u in lies_unterlagen():
         ziel = os.path.join(jahresordner(STEUER_FINANZEN, jahr), u['ordner']).rstrip('/')
+        # Exporte ohne Bankname im Dateinamen („Transaktionen 2026“) fängt der PDF-Text unten.
         if enthaelt(name, u['datei']) and passt_zum_jahr(name, jahr):
             treffer.append((ziel, name))
         elif endung == '.pdf' and u['pdf'] not in ('', '-'):
@@ -543,6 +546,13 @@ def p_fehlende(jahr):
                      [f'{de(t)}  {b:>9} €  {e}' for t, b, e in f])
 
 
+def p_doppelte(jahr):
+    _, zeilen = pruefliste(jahr)
+    d = [z for z in zeilen if 'DOPPELT — ' in z['Notiz']]
+    if d:
+        return Punkt('Doppelte Belege', HINWEIS, 'zählen nur einmal, können gelöscht werden', [z['Datei'] for z in d])
+
+
 def steuertool_importiert(jahr):
     """(fertig?, Text). Vergleicht die Import-Datei mit der neuesten Sicherung des Steuer-Tools."""
     datei = belege_json(jahr)
@@ -655,7 +665,7 @@ def uebersicht(jahr):
     fertig, _ = steuertool_importiert(jahr)
     vorab = [p_bausteine(), p_ordner(jahr), p_backup(fertig, 60 if laufend else 30)]
     holen = [p_konto(jahr), p_rechnungen(jahr)] + ([] if laufend else [p_ibkr_report(jahr)])
-    belege = [p_belege(jahr), p_einordnen(jahr), p_fehlende(jahr)]
+    belege = [p_belege(jahr), p_einordnen(jahr), p_doppelte(jahr), p_fehlende(jahr)]
     if laufend:
         gruppen = [('Vorab', vorab), ('Herunterladen', holen), ('Auswerten', belege), ('Importieren', [p_import_steuer(jahr)])]
     else:
