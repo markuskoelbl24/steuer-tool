@@ -590,7 +590,11 @@ def p_import_kapital(jahr):
 
 
 def p_unterlagen(jahr):
-    vorhanden = [nfc(os.path.basename(p)) for p in dateien(jahresordner(STEUER_FINANZEN, jahr))]
+    # Ohne Jahreszahl im Namen zählt eine Datei nur, wenn sie nach Jahresende entstand: ein Export
+    # vom September sieht sonst aus wie der fürs ganze Jahr.
+    ende = time.mktime((jahr + 1, 1, 1, 0, 0, 0, 0, 0, -1))
+    vorhanden = [nfc(os.path.basename(p)) for p in dateien(jahresordner(STEUER_FINANZEN, jahr))
+                 if re.search(r'(?<!\d)20\d{2}(?!\d)', os.path.basename(p)) or mtime(p) >= ende]
     aus = []
     for u in lies_unterlagen():
         if any(enthaelt(n, u['datei']) and passt_zum_jahr(n, jahr) for n in vorhanden):
