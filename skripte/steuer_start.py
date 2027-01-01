@@ -350,7 +350,7 @@ def p_backup(importiert, tage=30):
     schritte = ['Das Steuer-Tool öffnet sich. Unten beim Eintrag-Formular auf „⤓ Backup“ klicken.',
                 'Die Datei darf in Downloads landen, ich lege sie danach selbst ab.',
                 'Ist das Tool LEER, obwohl etwas drin sein müsste? Nichts eintippen, sondern',
-                '„⤴ Import“ → neueste Datei aus _Steuer_Finanzen/_Backup.']
+                'unten „⤴ Backup zurückspielen“ → neueste Datei aus _Steuer_Finanzen/_Backup.']
     tun = im_browser(STEUER_TOOL)
     if not b:
         return Punkt('Backup Steuer-Tool', FEHLT, 'noch keins vorhanden', schritte, 'Steuer-Tool öffnen', tun)
@@ -359,7 +359,7 @@ def p_backup(importiert, tage=30):
     if len(anzahl) > 1 and anzahl[0] < 0.8 * max(anzahl[1:]):
         return Punkt('Backup Steuer-Tool', FEHLT,
                      f'ACHTUNG: nur {anzahl[0]} Buchungen, früher waren es {max(anzahl[1:])}',
-                     ['Im Browser scheinen Daten zu fehlen. Im Steuer-Tool „⤴ Import“ → ältere Datei',
+                     ['Im Browser scheinen Daten zu fehlen. Im Steuer-Tool „⤴ Backup zurückspielen“ → ältere Datei',
                       'aus _Steuer_Finanzen/_Backup wählen, dann neu sichern. Im Zweifel Claude fragen.'],
                      'Steuer-Tool und Backups öffnen', im_browser(BACKUP, STEUER_TOOL))
     if importiert or (HEUTE - stand).days <= tage:
@@ -582,7 +582,8 @@ def p_import_steuer(jahr):
     if fertig:
         return Punkt('Im Steuer-Tool', OK, text)
     return Punkt('Im Steuer-Tool', FEHLT, text,
-                 ['1. „⤴ Dateien importieren“ → alle drei Dateien aus _Import wählen (⌘A)',
+                 ['1. Ganz oben bei „Offene Rechnungen“: „⤴ Dateien importieren“ → alle drei Dateien (⌘A).',
+                  '   Oder die drei Dateien aus dem Finder dort hineinziehen.',
                   '2. „x eindeutige jetzt buchen“',
                   '3. „⤓ Backup“ klicken. Daran erkenne ich, dass es geklappt hat.'],
                  'Import-Ordner und Steuer-Tool öffnen', im_browser(os.path.dirname(belege_json(jahr)), STEUER_TOOL))

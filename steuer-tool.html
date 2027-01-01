@@ -459,7 +459,7 @@ input[type=date]{-webkit-appearance:none;appearance:none;}
           <div class="hint" style="margin-top:12px;">
             <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
               <button class="expand-toggle" style="color:var(--accent);font-weight:600;" onclick="exportData()">⤓ Backup</button>
-              <label class="expand-toggle" style="color:var(--accent);font-weight:600;cursor:pointer;margin:0;">⤴ Import<input type="file" accept="application/json" style="display:none" onchange="importData(this)"></label>
+              <label class="expand-toggle" style="color:var(--accent);font-weight:600;cursor:pointer;margin:0;" title="Ersetzt den kompletten Stand durch eine Sicherung. Rechnungen, Belege und Kontoauszug gehören oben zu „Dateien importieren“.">⤴ Backup zurückspielen<input type="file" accept="application/json" style="display:none" onchange="importData(this)"></label>
               <span style="flex:1;"></span>
               <button class="expand-toggle" style="color:var(--txt-3);" onclick="resetData()">↺ Leeren</button>
             </div>
@@ -1726,8 +1726,12 @@ function importData(input){
   const f=input.files&&input.files[0]; if(!f) return;
   const r=new FileReader();
   r.onload=()=>{ try{
-    const d=migrate(JSON.parse(r.result));
-    if(!confirm('Backup importieren? Ersetzt E/A, Abschreibungen, Werbungskosten & Einstellungen. Fahrten werden zusammengeführt (neuerer Stand gewinnt, nichts wird überschrieben).')){ input.value=''; return; }
+    const roh=JSON.parse(r.result);
+    // Kein Backup (z. B. „3 Belege 2026.json“)? Dann NIE ersetzen: migrate() macht daraus leere
+    // Einträge, und alle Buchungen wären weg. Stattdessen wie oben hinzufügen.
+    if(!roh||!Array.isArray(roh.eintraege)){ input.value=''; importDateien([f]); return; }
+    const d=migrate(roh);
+    if(!confirm('Backup'+(d.exported?' vom '+new Date(d.exported).toLocaleDateString('de-DE'):'')+' mit '+d.eintraege.length+' Buchungen zurückspielen? Aktuell sind '+eintraege.length+' im Tool. Ersetzt E/A, Abschreibungen, Werbungskosten & Einstellungen. Fahrten werden zusammengeführt (neuerer Stand gewinnt, nichts wird überschrieben).')){ input.value=''; return; }
     eintraege=d.eintraege; customCats=d.customCats;
     learnMap=d.learnMap; learnPct=d.learnPct; belegConfig=d.belegConfig||{Gage:{enabled:true,prefix:""},Unterricht:{enabled:true,prefix:"u"}};
     homeOrt=d.homeOrt; routeKm=d.routeKm; userAfa=d.userAfa; kfzData=d.kfzData;
@@ -2435,7 +2439,7 @@ async function importDateien(files){
     if(erg.typ==='unbekannt' && !istCsv){           // zur Sicherheit auch als Latin-1 versuchen
       text=await leseDatei(f, true); erg=erkenneTyp(f.name, text);
     }
-    if(erg.typ==='backup'){ meldung.push('„'+f.name+'“ ist eine Datensicherung — die bitte über ⤓ Import zurückspielen, nicht hier.'); continue; }
+    if(erg.typ==='backup'){ meldung.push('„'+f.name+'“ ist eine Datensicherung — die bitte unten über „⤴ Backup zurückspielen“ laden, nicht hier.'); continue; }
     if(erg.typ==='kaputt'||erg.typ==='leer'||erg.typ==='unbekannt'){ meldung.push('„'+f.name+'“ nicht erkannt — übersprungen.'); continue; }
     gefunden[erg.typ]=erg;
   }
@@ -2618,7 +2622,7 @@ function applyRechnungen(posten){
     return neu;
 }
 /* ===== Belege importieren (geprüfte Prüfliste -> E/A) =====
-   Fügt NUR hinzu, ersetzt nichts (anders als „⤴ Import", das ein ganzes Backup zurückspielt).
+   Fügt NUR hinzu, ersetzt nichts (anders als „⤴ Backup zurückspielen", das ein ganzes Backup zurückspielt).
    Dubletten werden über die Beleg-Nr erkannt und übersprungen, damit ein zweiter Import
    nichts doppelt bucht. Ein Beleg darf mehrere Buchungen ergeben (z. B. Aufteilung A+S),
    deshalb zählt als Dublette die Kombination Beleg-Nr + Ziel + Betrag. */
