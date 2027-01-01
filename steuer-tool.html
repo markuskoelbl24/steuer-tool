@@ -2660,6 +2660,9 @@ function applyBelege(posten){
       rest.push(entry);
     });
     rest.forEach(entry=>{
+      // Im Tool von Hand umgestellt (z. B. A → S): gilt als vorhanden, die Umstellung bleibt.
+      // Erst im zweiten Durchgang, damit ein je zur Hälfte auf A und S gebuchter Beleg zwei Posten bleibt.
+      if(nimm(e=>e.typ===entry.typ&&e.datum===entry.datum&&Math.abs(e.betrag-entry.betrag)<0.005&&e.text===entry.text)){ skip++; return; }
       // Gleiche Nummer und gleicher Text, nur Datum/Betrag anders: von Hand geändert oder neue Regel.
       // Nicht überschreiben und nicht doppelt buchen, sondern melden.
       if(nimm(e=>String(e.belegnr)===entry.belegnr&&e.text===entry.text&&(e.ziel||'selbst')===(entry.ziel||'selbst'))){ anders++; return; }
