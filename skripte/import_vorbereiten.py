@@ -10,25 +10,15 @@ Holt selbstständig:
 
 Damit muss nur noch im Steuer-Tool „⤴ Dateien importieren" -> Ordner -> alles auswählen.
 """
-import json, os, re, glob, shutil, time, datetime
+import json, os, re, sys, glob, shutil, time, datetime
+from ordner import GENERATOR, KAEUFE, STEUER_FINANZEN, jahresordner
 
-# Wo dieses Skript selbst liegt. Alles, was im Claude-Ordner nebenan steht,
-# wird von hier aus abgeleitet — nicht mit voller Adresse eingetragen. Ein fest
-# verdrahteter Pfad ueberlebt kein Umbenennen und keinen anderen Rechner; genau daran
-# sind hier schon zwei Skripte gescheitert (behoben 24.08.2026). Liegt in skripte/,
-# also zwei Ebenen hoch bis zum Claude-Ordner.
-HIER = os.path.dirname(os.path.abspath(__file__))
-WERKSTATT = os.path.dirname(os.path.dirname(HIER))
-
-# Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
-# Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
-# Vorjahr zurückstellen, dann wieder normal.
-JAHR = str(datetime.date.today().year)
-BASIS = f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}"
-GENERATOR = os.path.join(WERKSTATT, "xrechnung-generator")
+# Viertstelliges Argument schlägt das heutige Jahr (steuer_vorbereiten.py gibt es mit).
+JAHR = next((a for a in sys.argv[1:] if re.fullmatch(r'\d{4}', a)), None) or str(datetime.date.today().year)
+BASIS = jahresordner(KAEUFE, JAHR)
 DOWNLOADS = os.path.expanduser("~/Downloads")
 # Fester Ablageort für Kontoauszüge — Markus' eigenes Archiv, existiert dort seit 2018.
-KONTO_ORDNER = f"/Users/_Markus/_Büro/_Steuer_Finanzen/{JAHR}"
+KONTO_ORDNER = jahresordner(STEUER_FINANZEN, JAHR)
 # Import-Bündel liegt bewusst HIER drin, nicht im steuer-tool-Repo (öffentlich!) —
 # damit private Kontodaten/Rechnungen nie in Git landen. Bis 02.09.2026 lag das
 # separat unter ~/Documents/Claude/_Steuer-Import; jetzt bei den übrigen echten
@@ -135,9 +125,12 @@ belege = neueste([os.path.join(BASIS, "Beleg-Import-*.json"),
                   os.path.join(BASIS, "*-import.json"),   # so heisst die Datei aus belege_uebersicht.py
                   os.path.join(ZIEL, "3 Belege*.json")])
 if belege:
-    ziel = os.path.join(ZIEL, f"3 Belege {JAHR}-H1.json")
+    ziel = os.path.join(ZIEL, f"3 Belege {JAHR}.json")
     if os.path.abspath(belege) != os.path.abspath(ziel):
         shutil.copy2(belege, ziel)
+    for alt in glob.glob(os.path.join(ZIEL, f"3 Belege {JAHR}*.json")):
+        if os.path.abspath(alt) != os.path.abspath(ziel):
+            os.remove(alt)               # frühere Namen ("…-H1") nicht danebenstehen lassen
     with open(ziel, encoding='utf-8') as fh:
         n = len(json.load(fh).get('posten', []))
     bericht.append(f"Belege:      {n:>3} Buchungen")

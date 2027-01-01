@@ -1,0 +1,18 @@
+"""Gemeinsame Ablageorte. Markus schreibt Jahre, an denen er noch arbeitet, mit
+Unterstrich (_2026), abgeschlossene ohne (2024). Beide Schreibweisen gelten, sonst
+entsteht stumm ein zweiter, leerer Jahresordner (so geschehen bis 01.01.2027)."""
+import os
+
+BUERO = "/Users/_Markus/_Büro"
+KAEUFE = os.path.join(BUERO, "_Rechnungen", "_Käufe")
+STEUER_FINANZEN = os.path.join(BUERO, "_Steuer_Finanzen")
+# Der Rechnungsgenerator liegt seit 15.12.2026 bei den Rechnungen, nicht mehr im Claude-Ordner.
+GENERATOR = os.path.join(BUERO, "_Rechnungen", "xrechnung-generator")
+
+
+def jahresordner(basis, jahr):
+    for name in (f"_{jahr}", f"{jahr}"):
+        pfad = os.path.join(basis, name)
+        if os.path.isdir(pfad):
+            return pfad
+    return os.path.join(basis, f"_{jahr}")

@@ -16,6 +16,7 @@ Wichtig:
 import os, re, sys, csv, glob, datetime, unicodedata, warnings
 warnings.filterwarnings("ignore")
 import pdfplumber
+from ordner import STEUER_FINANZEN, jahresordner
 
 # Automatisch aus dem heutigen Datum, damit hier nichts von Hand gepflegt werden muss.
 # Ausnahme: Anfang Januar noch Vorjahres-Belege nachtragen -> kurz von Hand auf das
@@ -29,7 +30,7 @@ ORDNER = next((p for p in (f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}",
                            f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/{JAHR}")
                if os.path.isdir(p)), f"/Users/_Markus/_Büro/_Rechnungen/_Käufe/_{JAHR}")
 # Fester Ablageort für Kontoauszüge — Markus' eigenes Archiv, existiert dort seit 2018.
-KONTO_ORDNER = f"/Users/_Markus/_Büro/_Steuer_Finanzen/{JAHR}"
+KONTO_ORDNER = jahresordner(STEUER_FINANZEN, JAHR)
 # Kontoauszug: über alle bekannten Orte hinweg die neueste Datei gewinnt (Mtime).
 def _finde_konto():
     IMP = os.path.join(KONTO_ORDNER, "_Import")

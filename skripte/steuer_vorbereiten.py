@@ -2,9 +2,10 @@
 """
 EIN Befehl für den ganzen Steuer-Durchlauf. Zum direkten Dransitzen gedacht:
 läuft interaktiv im Terminal, öffnet am Ende selbst die nächsten Fenster.
-Einfacher per Doppelklick: "Steuer vorbereiten.command" eine Ebene höher.
+Einfacher per Doppelklick: "Steuer vorbereiten.command" in _Steuer_Finanzen.
 
-    python3 steuer_vorbereiten.py            # bis heute
+    python3 steuer_vorbereiten.py            # fragt nach dem Jahr (im Januar: Vorschlag Vorjahr)
+    python3 steuer_vorbereiten.py 2026       # ganzes Jahr bzw. laufendes Jahr bis heute
     python3 steuer_vorbereiten.py 2026-12-31 # bis zu einem bestimmten Stichtag (Jahresende)
 
 Macht nacheinander:
@@ -18,29 +19,35 @@ Punkte (Prüfliste + zuordnung.txt) werden automatisch geöffnet, oder bei null 
 Punkten gleich der Import-Ordner und das Steuer-Tool selbst.
 """
 import os, sys, re, json, glob, subprocess, datetime
+from ordner import GENERATOR, KAEUFE, STEUER_FINANZEN, jahresordner
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 # Jahr aus dem Stichtag-Argument (z. B. 2026-12-31), sonst aus dem heutigen Datum.
 # Wichtig für den Januar: ohne das liefe der Abschluss für 2026 stillschweigend auf
 # den Ordnern von 2027.
 _STICHTAG = next((a for a in sys.argv[1:] if re.match(r'^\d{4}-\d{2}-\d{2}$', a)), None)
-JAHR = _STICHTAG[:4] if _STICHTAG else str(datetime.date.today().year)
-# Das laufende Jahr schreibt Markus mit Unterstrich (_2026), ältere ohne — beide zulassen,
-# sonst entsteht ein zweiter, leerer Ordner.
-_KAEUFE = "/Users/_Markus/_Büro/_Rechnungen/_Käufe"
-BASIS = next((p for p in (os.path.join(_KAEUFE, f"_{JAHR}"), os.path.join(_KAEUFE, JAHR))
-              if os.path.isdir(p)), os.path.join(_KAEUFE, f"_{JAHR}"))
-STEUER_FINANZEN = "/Users/_Markus/_Büro/_Steuer_Finanzen"
-IMP = os.path.join(STEUER_FINANZEN, JAHR, "_Import")
+_HEUTE = datetime.date.today()
+JAHR = (_STICHTAG[:4] if _STICHTAG
+        else next((a for a in sys.argv[1:] if re.fullmatch(r'\d{4}', a)), None))
+if not JAHR:
+    _vorschlag = str(_HEUTE.year - 1 if _HEUTE.month == 1 else _HEUTE.year)
+    JAHR = input(f"Welches Steuerjahr? [Enter = {_vorschlag}] ").strip() or _vorschlag
+if not re.fullmatch(r'20\d{2}', JAHR) or int(JAHR) > _HEUTE.year:
+    sys.exit(f"„{JAHR}“ ist kein mögliches Steuerjahr. Bitte neu starten.")
+if not _STICHTAG and int(JAHR) < _HEUTE.year:
+    _STICHTAG = f"{JAHR}-12-31"          # vergangenes Jahr: immer das ganze
+BASIS = jahresordner(KAEUFE, JAHR)
+JAHRES_ORDNER = jahresordner(STEUER_FINANZEN, JAHR)
+IMP = os.path.join(JAHRES_ORDNER, "_Import")
 ZUORDNUNG_DATEI = os.path.join(STEUER_FINANZEN, "zuordnung.txt")
 # Liegt in skripte/, also eine Ebene höher bis zum steuer-tool-Ordner, zwei bis Claude/.
 STEUER_TOOL = os.path.join(HIER, '..', 'steuer-tool.html')
-GENERATOR_TOOL = os.path.join(HIER, '..', '..', 'xrechnung-generator', 'xrechnung_generator.html')
+GENERATOR_TOOL = os.path.join(GENERATOR, 'xrechnung_generator.html')
 os.makedirs(BASIS, exist_ok=True)
 
 print("═" * 60)
-print(" Vorher kurz checken:")
-print(f"  • Aktueller Kontoauszug liegt in {STEUER_FINANZEN}/{JAHR}/Kontoauszüge {JAHR}/ ?")
+print(f" STEUERJAHR {JAHR} — vorher kurz checken:")
+print(f"  • Aktueller Kontoauszug liegt in {JAHRES_ORDNER}/Kontoauszüge {JAHR}/ ?")
 print(f"  • Neue Belege liegen in Rechnungen-Eingang auf dem Schreibtisch (bzw. schon in {BASIS})?")
 print(" Falls nein: erst erledigen. Sonst läuft's jetzt einfach durch.")
 print("═" * 60)
@@ -57,7 +64,12 @@ def lauf(skript, titel):
     zeilen = [z for z in aus.splitlines() if 'Ignoring wrong pointing object' not in z]
     print('\n'.join(zeilen).strip() or '(keine Ausgabe)')
     if r.returncode != 0:
-        print(f"   ⚠️  {skript} endete mit Fehler {r.returncode}")
+        # Hier ABBRECHEN: sonst stünde unten „Alle Belege sind eingeordnet", obwohl gar
+        # nicht ausgewertet wurde, und im Import-Ordner lägen noch die alten Dateien.
+        print("\n" + "═" * 60)
+        print(f"❌  ABGEBROCHEN bei „{titel}“ — es ist NICHTS fertig zum Import.")
+        print("    Der Grund steht direkt darüber. Beheben, dann neu starten.")
+        sys.exit(1)
     return '\n'.join(zeilen)
 
 
@@ -117,11 +129,17 @@ if offen:
     print(f"    Zeile ergänzen (Format steht im Dateikopf), dann dieses Skript")
     print(f"    nochmal starten.")
     oeffnen(pruefliste, ZUORDNUNG_DATEI)
+elif 'KEINE' in c:
+    print("❌  NOCH NICHT VOLLSTÄNDIG — bitte noch nichts importieren.")
+    print("    Oben unter „Import vorbereiten“ steht, was fehlt. Besorgen, dann neu starten.")
+    if 'KEINE Quelle gefunden' in c:
+        oeffnen(GENERATOR_TOOL)
+    sys.exit(1)
 else:
     print("✓  Alle Belege sind eingeordnet.")
     if os.path.isdir(IMP):
         print("\n   Bereit zum Import:")
-        for f in sorted(os.listdir(IMP)):
+        for f in sorted(x for x in os.listdir(IMP) if not x.startswith('.')):
             pfad = os.path.join(IMP, f)
             n = ''
             if f.endswith('.json'):
