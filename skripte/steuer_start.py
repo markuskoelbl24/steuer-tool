@@ -37,9 +37,10 @@ ZEICHEN = {OK: '\033[32m✓\033[0m', FEHLT: '\033[31m✗\033[0m', SPAETER: '…'
 
 class Punkt:
     """Eine Zeile der Übersicht. tun = Funktion für Enter, knopf = was Enter macht."""
-    def __init__(self, name, status, info='', anleitung=(), knopf='', tun=None):
+    def __init__(self, name, status, info='', anleitung=(), knopf='', tun=None, monat=0):
         self.name, self.status, self.info = name, status, info
         self.anleitung, self.knopf, self.tun = list(anleitung), knopf, tun
+        self.monat = monat                                  # wann eine Bescheinigung üblicherweise kommt
 
 
 # ---- Kleinkram ---------------------------------------------------------------
@@ -543,9 +544,9 @@ def p_fehlende(jahr):
     f = fehlende_belege(jahr)
     if f:
         return Punkt('Fehlende Rechnungen', HINWEIS, f'{len(f)} Abbuchungen ohne Beleg',
-                     [f'{de(t)}  {b:>9} €  {e}' for t, b, e in f] + [
-                         'Tipp: Manche Anbieter (IONOS) geben alle Rechnungen eines Jahres auf einmal her.',
-                         'Einfach alle in „Rechnungen-Eingang“ legen, Doppelte zählen nur einmal.'])
+                     [f'{de(t)}  {b:>9} €  {e}' for t, b, e in f[:6]]
+                     + ([f'… und {len(f) - 6} weitere'] if len(f) > 6 else [])
+                     + ['Tipp: IONOS z. B. gibt alle Rechnungen eines Jahres auf einmal her. Doppelte zählen nur einmal.'])
 
 
 def p_doppelte(jahr):
@@ -612,7 +613,7 @@ def p_unterlagen(jahr):
         if any(enthaelt(n, u['datei']) and passt_zum_jahr(n, jahr) for n in vorhanden):
             aus.append(Punkt(u['name'], OK))
         elif HEUTE < datetime.date(jahr + 1, u['monat'], 1) or HEUTE.year == jahr + 1 and HEUTE.month == u['monat']:
-            aus.append(Punkt(u['name'], SPAETER, f"kommt meist im {MONATE[u['monat']]} · {u['woher']}"))
+            aus.append(Punkt(u['name'], SPAETER, f"kommt meist im {MONATE[u['monat']]} · {u['woher']}", monat=u['monat']))
         else:
             aus.append(Punkt(u['name'], FEHLT, 'müsste da sein',
                              [f"Woher: {u['woher']}", 'In Downloads oder auf den Schreibtisch legen, ich lege es ab.',
@@ -679,7 +680,9 @@ def uebersicht(jahr):
     fertig, _ = steuertool_importiert(jahr)
     vorab = [p_bausteine(), p_ordner(jahr), p_backup(fertig, 60 if laufend else 30)]
     holen = [p_konto(jahr), p_rechnungen(jahr)] + ([] if laufend else [p_ibkr_report(jahr)])
-    belege = [p_belege(jahr), p_einordnen(jahr), p_doppelte(jahr), p_fehlende(jahr)]
+    belege = [p_belege(jahr)]
+    if belege[0].status == OK:                              # sonst zeigte das den Stand vom letzten Lauf
+        belege += [p_einordnen(jahr), p_doppelte(jahr), p_fehlende(jahr)]
     if laufend:
         gruppen = [('Vorab', vorab), ('Herunterladen', holen), ('Auswerten', belege), ('Importieren', [p_import_steuer(jahr)])]
     else:
@@ -697,11 +700,17 @@ def zeige(jahr, gruppen):
     print('\n' + '═' * 64 + f"\n  STEUER {jahr}" + ('   (laufendes Jahr)' if jahr == HEUTE.year else '') + '\n' + '═' * 64)
     for titel, punkte in gruppen:
         print(f"\n  {titel}")
+        # Was erst in späteren Monaten kommt, in einer Zeile: sonst passt es nicht auf einen Blick.
+        spaeter = [p for p in punkte if p.status == SPAETER and p.monat and p.monat != HEUTE.month]
         for p in punkte:
+            if p in spaeter:
+                continue
             print(f"   {ZEICHEN[p.status]} {p.name:<26} {p.info}")
             if p.status == HINWEIS:
                 for z in p.anleitung:
                     print(f"       {z}")
+        for m in sorted({p.monat for p in spaeter}):
+            print(f"   {ZEICHEN[SPAETER]} {'im ' + MONATE[m]:<26} {', '.join(p.name for p in spaeter if p.monat == m)}")
 
 
 def standardjahr():
@@ -714,6 +723,8 @@ def main():
     jahr = int(arg) if arg else standardjahr()
     uebersprungen = set()
     while True:
+        if sys.stdout.isatty():
+            print('\033[2J\033[3J\033[H', end='')           # jede Übersicht beginnt oben im Fenster
         downloads_ablegen(jahr)
         gruppen = uebersicht(jahr)
         zeige(jahr, gruppen)
@@ -724,7 +735,8 @@ def main():
             print(f"  NÄCHSTER SCHRITT: {offen.name} — {offen.info}\n")
             for z in offen.anleitung:
                 print(f"    {z}")
-            print()
+            if offen.anleitung:
+                print()
             if offen.tun:
                 print(f"  [Enter] {offen.knopf}")
             print("  [w] überspringen")
