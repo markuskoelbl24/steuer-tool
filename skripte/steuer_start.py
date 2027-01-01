@@ -13,6 +13,7 @@ Ausgewertet wird weiter in steuer_vorbereiten.py und ibkr_auswerten.py.
 Welche Bescheinigungen erwartet werden, steht in _Steuer_Finanzen/_Regeln/unterlagen.txt (privat).
 """
 import collections, csv, datetime, glob, importlib.util, json, os, re, shutil, subprocess, sys, time, unicodedata
+import bitvavo_staking
 from ordner import GENERATOR, KAEUFE, REGELN, STEUER_FINANZEN, BUERO, jahresordner
 
 HIER = os.path.dirname(os.path.abspath(__file__))
@@ -604,6 +605,30 @@ def p_import_kapital(jahr):
                  'IBKR-Ordner und Tool öffnen', im_browser(os.path.dirname(j), KAPITAL_TOOL))
 
 
+def p_staking(jahr):
+    """Erst wenn die Bitvavo-Übersicht fürs ganze Jahr da ist. Fertig, wenn der Betrag im Backup steht."""
+    datei = bitvavo_staking.ergebnis_datei(jahr)
+    pdf = next((p for p in dateien(os.path.dirname(datei)) if p.lower().endswith('.pdf')
+                and bitvavo_staking.volles_jahr(pdf_text(p), jahr)), None)
+    if not pdf:
+        return None
+    betrag = bitvavo_staking.summe(jahr)
+    if betrag is None or mtime(pdf) > mtime(datei):
+        return Punkt('Bitvavo Staking', FEHLT, 'noch nicht ausgerechnet',
+                     ['Ich rechne jede Gutschrift mit dem Kurs ihres Tages in Euro um.'], 'ausrechnen',
+                     skript(os.path.join(HIER, 'bitvavo_staking.py'), str(jahr)))
+    euro = f'{betrag:.2f}'.replace('.', ',') + ' €'
+    b = backups('kapital')
+    quellen = ((b[0][2].get('years') or {}).get(str(jahr)) or {}).get('quellen') or [] if b else []
+    if abs(sum(float(q.get('staking') or 0) for q in quellen if q.get('typ') == 'krypto') - betrag) < 0.05:
+        return Punkt('Bitvavo Staking', OK, f'{euro} eingetragen')
+    return Punkt('Bitvavo Staking', FEHLT, f'{euro} noch nicht in der letzten Sicherung',
+                 [f'1. Jahr {jahr}, Quelle „Bitvavo“ bearbeiten (fehlt sie: neu anlegen, Typ Krypto).',
+                  f'2. Bei „Staking-Rewards §22 Nr.3“ {euro[:-2]} eintragen, speichern.',
+                  '3. „⬇︎ Backup (JSON)“ klicken. Daran erkenne ich, dass es geklappt hat.'],
+                 'Steuer-Kapital öffnen', im_browser(KAPITAL_TOOL))
+
+
 def p_unterlagen(jahr):
     # Ohne Jahreszahl im Namen zählt eine Datei nur, wenn sie nach Jahresende entstand: ein Export
     # vom September sieht sonst aus wie der fürs ganze Jahr.
@@ -690,7 +715,7 @@ def uebersicht(jahr):
     else:
         belege_ok = all(p is None or p.status in (OK, HINWEIS) for p in belege)
         unterlagen = p_unterlagen(jahr)
-        arbeit = [p_import_steuer(jahr), p_import_kapital(jahr)]
+        arbeit = [p_import_steuer(jahr), p_import_kapital(jahr), p_staking(jahr)]
         bereit = all(p is None or p.status in (OK, HINWEIS) for p in vorab + holen + belege + arbeit + unterlagen)
         gruppen = [('Vorab', vorab), ('Herunterladen', holen),
                    ('Auswerten', belege + [p_ibkr_json(jahr), p_eingang(jahr) if belege_ok else None]),

@@ -95,6 +95,8 @@ Vier Selbstbedienungs-Dateien in `_Steuer_Finanzen/_Regeln/`, alle ohne Python-K
 - **`dauerposten.txt`** — was jedes Jahr ohne Rechnung vom Konto abgeht (Krankenversicherung,
   BU, Verband, Steuerbüro). Kommt automatisch mit in „3 Belege“. Versicherung gewechselt:
   nur den Suchtext ändern.
+- **Bitvavo-Staking** braucht keine Regel: liegt die Jahresübersicht (PDF) da, rechnet der Starter
+  den Eurobetrag aus und legt den Rechenweg als CSV daneben.
 - **`unterlagen.txt`** — welche Bescheinigungen jedes Jahr kommen. Neue Bank: Zeile ergänzen.
 
 </details>
