@@ -2638,7 +2638,8 @@ let lastBelegeSnapshot=null;
 function applyBelege(posten){
     if(!posten||!posten.length){ toast('Keine Belege in der Datei',true); return 0; }
     const inhalt=e=>[e.typ, e.ziel||'selbst', e.datum, (+e.betrag||0).toFixed(2)].join('|');
-    const frei=eintraege.filter(e=>e.belegnr);                       // noch keinem Posten zugeordnet
+    // Auch von Hand Eingetragenes (ohne Beleg-Nr) zählt als vorhanden, sonst stünden z. B. Versicherungen doppelt drin
+    const frei=eintraege.slice();                                    // noch keinem Posten zugeordnet
     const nimm=pruef=>{ const i=frei.findIndex(pruef); return i<0?null:frei.splice(i,1)[0]; };
     lastBelegeSnapshot=JSON.stringify(eintraege);
     let neu=0, skip=0, fehler=0, anders=0;

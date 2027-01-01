@@ -92,6 +92,9 @@ Vier Selbstbedienungs-Dateien in `_Steuer_Finanzen/_Regeln/`, alle ohne Python-K
 - **`sonderfaelle.txt`** — Fälle mit echtem Betrag (Gutschein, Anteil, nur eine
   Karte aus einer Sammelrechnung, Teilbetrag, Fixbetrag). Format steht im Dateikopf, aber
   bewusst nicht blind ergänzen — hier lohnt sich kurz Rücksprache.
+- **`dauerposten.txt`** — was jedes Jahr ohne Rechnung vom Konto abgeht (Krankenversicherung,
+  BU, Verband, Steuerbüro). Kommt automatisch mit in „3 Belege“. Versicherung gewechselt:
+  nur den Suchtext ändern.
 - **`unterlagen.txt`** — welche Bescheinigungen jedes Jahr kommen. Neue Bank: Zeile ergänzen.
 
 </details>

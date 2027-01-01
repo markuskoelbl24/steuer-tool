@@ -489,7 +489,8 @@ def p_belege(jahr):
             gruende.append(f'{len(neu)} neu oder umbenannt' if neu else f'{len(weg)} entfernt')
         if mtime(neuester_konto(jahr)) > mtime(liste):
             gruende.append('neuer Kontoauszug')
-        if max(mtime(os.path.join(REGELN, f)) for f in ('zuordnung.txt', 'sonderfaelle.txt')) > mtime(liste):
+        if max(mtime(os.path.join(REGELN, f)) for f in ('zuordnung.txt', 'sonderfaelle.txt')) > mtime(liste) \
+                or mtime(os.path.join(REGELN, 'dauerposten.txt')) > mtime(belege_json(jahr)):
             gruende.append('Regeln geändert')
     if gruende:
         return Punkt('Belege ausgewertet', FEHLT, ', '.join(gruende),
@@ -573,8 +574,8 @@ def steuertool_importiert(jahr):
             vorrat[s] -= 1
             drin += 1
     if drin >= 0.9 * len(posten):
-        return True, f'{drin} von {len(posten)} Belegen sind drin'
-    return False, f'{drin} von {len(posten)} Belegen in der letzten Sicherung'
+        return True, f'{drin} von {len(posten)} Buchungen sind drin'
+    return False, f'{drin} von {len(posten)} Buchungen in der letzten Sicherung'
 
 
 def p_import_steuer(jahr):

@@ -6,12 +6,14 @@ Holt selbstständig:
   - den neuesten Generator-Export (Steuer-Export ODER Sicherung) aus ~/Downloads
     bzw. dem Generator-Ordner und macht daraus die Rechnungsliste
   - den neuesten Kontoauszug (…umsatz.CSV) aus ~/Downloads
-  - die Beleg-Buchungen (erzeugt belege_uebersicht.py)
+  - die Beleg-Buchungen (erzeugt belege_uebersicht.py), ergänzt um Dauerposten vom Konto
+    (Krankenversicherung, Verband …; Regeln in _Regeln/dauerposten.txt)
 
 Damit muss nur noch im Steuer-Tool „⤴ Dateien importieren" -> Ordner -> alles auswählen.
 """
+import csv as csvlib
 import json, os, re, sys, glob, shutil, time, datetime
-from ordner import GENERATOR, KAEUFE, STEUER_FINANZEN, jahresordner
+from ordner import GENERATOR, KAEUFE, REGELN, STEUER_FINANZEN, jahresordner
 
 # Viertstelliges Argument schlägt das heutige Jahr (steuer_vorbereiten.py gibt es mit).
 JAHR = next((a for a in sys.argv[1:] if re.fullmatch(r'\d{4}', a)), None) or str(datetime.date.today().year)
@@ -56,6 +58,59 @@ def rechnungen_aus(pfad):
                         'projekt': (det.get('rProjekt') or '').strip()})
         return out
     return []
+
+
+def dauerposten(auszug, belege):
+    """Wiederkehrende Abbuchungen ohne Rechnung aus dem Kontoauszug -> (Posten, Meldungen)."""
+    datei = os.path.join(REGELN, 'dauerposten.txt')
+    if not auszug or not os.path.exists(datei):
+        return [], []
+    zeilen = []
+    with open(auszug, encoding='iso-8859-1') as fh:
+        for r in csvlib.DictReader(fh, delimiter=';'):
+            def feld(*teile):
+                return next((v or '' for k, v in r.items() if k and any(t in k.lower() for t in teile)), '')
+            m = re.fullmatch(r'(\d{2})\.(\d{2})\.(?:20)?(\d{2})', feld('buchungstag').strip())
+            try:
+                betrag = float((r.get('Betrag') or '').replace('.', '').replace(',', '.'))
+            except ValueError:
+                continue
+            if m and '20' + m[3] == JAHR:
+                zeilen.append((f'20{m[3]}-{m[2]}-{m[1]}', betrag,
+                               (feld('zahlungspflichtiger') + ' ' + feld('verwendungszweck')).lower()))
+    zeilen.sort()
+    voll = bool(zeilen) and zeilen[-1][0] >= f'{JAHR}-12-28'      # erst dann ist die Anzahl aussagekräftig
+    posten, meldung, benutzt = [], [], set()
+    with open(datei, encoding='utf-8') as fh:
+        regeln = [z.strip() for z in fh if z.strip() and not z.lstrip().startswith('#')]
+    for regel in regeln:
+        f = [t.strip() for t in regel.split('|')]
+        ziel = {'s': 'selbst', 'a': 'angestellt', 'so': 'sonder'}.get(f[2].lower()) if len(f) == 6 else None
+        suche = [t.strip().lower() for t in f[0].split('+') if t.strip()]
+        if not ziel or not suche or f[1].lower() not in ('aus', 'ein') or not f[5].isdigit():
+            meldung.append(f'⚠️ dauerposten.txt: Zeile unlesbar: {regel}')
+            continue
+        ein = f[1].lower() == 'ein'
+        name = f[4].replace('{VJ}', str(int(JAHR) - 1))
+        n = 0
+        for i, (tag, betrag, text) in enumerate(zeilen):
+            if i in benutzt or (betrag > 0) != ein or not all(s in text for s in suche):
+                continue
+            benutzt.add(i)
+            n += 1
+            # Liegt dazu doch eine Rechnung bei den Belegen, zählt die — sonst stünde es doppelt drin.
+            if any(b.get('datum') == tag and abs(float(b.get('betrag') or 0) - abs(betrag)) < 0.005 for b in belege):
+                meldung.append(f'{name} vom {tag[8:]}.{tag[5:7]}.: schon als Beleg da')
+                continue
+            posten.append({'datei': '', 'datum': tag, 'typ': 'ein' if ein else 'aus', 'betrag': round(abs(betrag), 2),
+                           'kategorie': f[3], 'text': name.replace('{Q}', str((int(tag[5:7]) + 2) // 3)), 'ziel': ziel,
+                           'konto': 'B', 'zahlungsart': 'B', 'notiz': 'aus dem Kontoauszug', 'quelle': 'konto'})
+        if voll and n != int(f[5]):
+            meldung.append(f'⚠️ {name}: {n}× gefunden, {f[5]}× erwartet')
+    posten.sort(key=lambda p: p['datum'])
+    for i, p in enumerate(posten, 1):
+        p['belegnr'] = f'K{JAHR[2:]}-{i:02d}'
+    return posten, meldung
 
 
 os.makedirs(ZIEL, exist_ok=True)
@@ -132,8 +187,18 @@ if belege:
         if os.path.abspath(alt) != os.path.abspath(ziel):
             os.remove(alt)               # frühere Namen ("…-H1") nicht danebenstehen lassen
     with open(ziel, encoding='utf-8') as fh:
-        n = len(json.load(fh).get('posten', []))
+        d = json.load(fh)
+    # Beim zweiten Lauf stehen die Dauerposten schon drin: erst raus, dann frisch dazu.
+    d['posten'] = [p for p in d.get('posten', []) if p.get('quelle') != 'konto']
+    n = len(d['posten'])
+    auszug = glob.glob(os.path.join(ZIEL, f"2 Kontoauszug {JAHR}*.csv"))
+    dauer, meldungen = dauerposten(auszug[0] if auszug else None, d['posten'])
+    d['posten'] += dauer
+    with open(ziel, 'w', encoding='utf-8') as fh:
+        json.dump(d, fh, ensure_ascii=False, indent=1)
     bericht.append(f"Belege:      {n:>3} Buchungen")
+    bericht.append(f"Dauerposten: {len(dauer):>3} Buchungen vom Konto (stehen mit in „3 Belege“)")
+    bericht += ['  ' + m for m in meldungen]
 else:
     bericht.append("Belege:      keine — erst belege_uebersicht.py laufen lassen")
 
