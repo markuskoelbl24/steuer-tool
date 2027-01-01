@@ -543,7 +543,9 @@ def p_fehlende(jahr):
     f = fehlende_belege(jahr)
     if f:
         return Punkt('Fehlende Rechnungen', HINWEIS, f'{len(f)} Abbuchungen ohne Beleg',
-                     [f'{de(t)}  {b:>9} €  {e}' for t, b, e in f])
+                     [f'{de(t)}  {b:>9} €  {e}' for t, b, e in f] + [
+                         'Tipp: Manche Anbieter (IONOS) geben alle Rechnungen eines Jahres auf einmal her.',
+                         'Einfach alle in „Rechnungen-Eingang“ legen, Doppelte zählen nur einmal.'])
 
 
 def p_doppelte(jahr):

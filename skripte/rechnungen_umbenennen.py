@@ -335,6 +335,13 @@ def apple_produkt(txt):
     return None   # nichts Bekanntes erkannt -> beim allgemeinen "Apple" bleiben
 
 
+def ist_gutschrift(txt):
+    """Nur wenn „(Ihre) Gutschrift“ allein in einer Zeile steht, also als Überschrift. Das bloße
+    Wort steht auch in Telekom- und Apple-Fußtexten. belege_uebersicht.py bucht eine Gutschrift
+    am Dateinamen erkannt als Erstattung statt als Ausgabe."""
+    return bool(re.search(r'^\s*(?:ihre\s+)?(?:gutschrift|stornorechnung)\s*$', txt, re.I | re.M))
+
+
 def zielname(ordner, name):
     """Kollisionsfrei: haengt bei Bedarf (2), (3), ... an, überschreibt nie."""
     ziel = os.path.join(ordner, name)
@@ -381,7 +388,7 @@ def main():
                 name_teil = apple_produkt(txt) or ANZEIGENAME.get(haendler, haendler.capitalize())
             else:
                 name_teil = ANZEIGENAME.get(haendler, haendler.capitalize())
-            neu = f"{datum} {name_teil}.pdf"
+            neu = f"{datum} {name_teil}{' Gutschrift' if ist_gutschrift(txt) else ''}.pdf"
             voll.append((alt, neu, pfad))
         elif datum:
             stamm = os.path.splitext(alt)[0]
