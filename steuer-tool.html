@@ -2597,9 +2597,10 @@ function renderOffen(){
         +(abw?(' ⚠️ Eingang '+fmt(tr.betrag)+' weicht ab'):'');
       sub.style.color=abw?'var(--red, #b3261e)':'var(--txt-2)';
     }
-    const buch=document.createElement('button'); buch.className='btn-ghost'; buch.style.cssText='margin:0;white-space:nowrap;'; buch.textContent='als bezahlt buchen'; buch.onclick=function(){ offenBuchen(o.nr, di.value); };
+    const ko=document.createElement('select'); ko.title='Wie bezahlt?'; ko.style.cssText='font-size:13px;padding:6px 8px;width:auto;'; ko.innerHTML='<option value="B">Bank</option><option value="K">bar</option>';
+    const buch=document.createElement('button'); buch.className='btn-ghost'; buch.style.cssText='margin:0;white-space:nowrap;'; buch.textContent='als bezahlt buchen'; buch.onclick=function(){ offenBuchen(o.nr, di.value, ko.value); };
     const del=document.createElement('button'); del.className='expand-toggle'; del.style.cssText='color:var(--txt-3);'; del.textContent='✕'; del.title='verwerfen'; del.onclick=function(){ offenVerwerfen(o.nr); };
-    row.appendChild(info); row.appendChild(di); row.appendChild(buch); row.appendChild(del);
+    row.appendChild(info); row.appendChild(di); row.appendChild(ko); row.appendChild(buch); row.appendChild(del);
     box.appendChild(row);
   });
 }
@@ -2608,31 +2609,40 @@ function applyRechnungen(posten){
     const gebucht=new Set(eintraege.filter(e=>e.belegnr).map(e=>String(e.belegnr)));
     const offenNr=new Set(offene.map(o=>String(o.nr)));
     lastOffenSnapshot=JSON.stringify(offene);
-    let neu=0, skip=0;
+    let neu=0, skip=0, akt=0;
     posten.forEach(p=>{
       const nr=String(p.nr||'').trim();
       if(!nr){ skip++; return; }
+      // Noch nicht gebucht, aber im Rechnungs-Tool inzwischen geändert: neuer Stand gewinnt.
+      // Sonst bliebe ein alter Betrag stehen und würde so als Einnahme gebucht.
+      const alt=gebucht.has(nr)?null:offene.find(o=>String(o.nr)===nr);
+      if(alt && (Math.abs(alt.betrag-(+p.betrag||0))>0.005 || alt.datum!==(p.datum||''))){
+        alt.betrag=+p.betrag||0; alt.datum=p.datum||''; alt.firma=p.firma||''; alt.projekt=p.projekt||''; akt++; return;
+      }
       if(offenNr.has(nr)||gebucht.has(nr)){ skip++; return; }
       offene.push({nr:nr, datum:p.datum||'', firma:p.firma||'', betrag:+p.betrag||0, projekt:p.projekt||''});
       offenNr.add(nr); neu++;
     });
     saveOffen(); renderOffen();
-    document.getElementById('offen-undo').innerHTML = neu ? '<a onclick="rechnungenImportUndo()" style="color:var(--accent);cursor:pointer;text-decoration:underline;font-size:12px;">Letzten Import rückgängig</a>' : '';
-    if(skip) toast(neu+' neu · '+skip+' schon vorhanden/gebucht', false);
-    return neu;
+    document.getElementById('offen-undo').innerHTML = (neu||akt) ? '<a onclick="rechnungenImportUndo()" style="color:var(--accent);cursor:pointer;text-decoration:underline;font-size:12px;">Letzten Import rückgängig</a>' : '';
+    if(skip||akt) toast(neu+' neu'+(akt?(' · '+akt+' aktualisiert'):'')+(skip?(' · '+skip+' schon vorhanden/gebucht'):''), false);
+    return neu+akt;
 }
 /* ===== Belege importieren (geprüfte Prüfliste -> E/A) =====
    Fügt NUR hinzu, ersetzt nichts (anders als „⤴ Backup zurückspielen", das ein ganzes Backup zurückspielt).
-   Dubletten werden über die Beleg-Nr erkannt und übersprungen, damit ein zweiter Import
-   nichts doppelt bucht. Ein Beleg darf mehrere Buchungen ergeben (z. B. Aufteilung A+S),
-   deshalb zählt als Dublette die Kombination Beleg-Nr + Ziel + Betrag. */
+   Dubletten erkennt der INHALT (Datum, Betrag, Art, Ziel), nicht die Beleg-Nr: die Nummern
+   laufen nach Datum durch und rutschen, sobald ein Beleg nachkommt — ein zweiter Import hätte
+   dann alles dahinter doppelt gebucht. Jede vorhandene Buchung deckt genau EINEN Posten ab,
+   zwei gleiche Rechnungen am selben Tag bleiben also zwei. */
 let lastBelegeSnapshot=null;
 function applyBelege(posten){
     if(!posten||!posten.length){ toast('Keine Belege in der Datei',true); return 0; }
-    const key=e=>[String(e.belegnr||''), e.ziel||'selbst', (+e.betrag||0).toFixed(2)].join('|');
-    const vorhanden=new Set(eintraege.filter(e=>e.belegnr).map(key));
+    const inhalt=e=>[e.typ, e.ziel||'selbst', e.datum, (+e.betrag||0).toFixed(2)].join('|');
+    const frei=eintraege.filter(e=>e.belegnr);                       // noch keinem Posten zugeordnet
+    const nimm=pruef=>{ const i=frei.findIndex(pruef); return i<0?null:frei.splice(i,1)[0]; };
     lastBelegeSnapshot=JSON.stringify(eintraege);
-    let neu=0, skip=0, fehler=0;
+    let neu=0, skip=0, fehler=0, anders=0;
+    const rest=[];
     posten.forEach(p=>{
       const nr=String(p.belegnr||'').trim();
       const datum=String(p.datum||'').trim();
@@ -2644,15 +2654,22 @@ function applyBelege(posten){
       if(entry.typ==='aus') entry.ziel=(p.ziel==='angestellt'||p.ziel==='sonder')?p.ziel:'selbst';
       else if(p.ziel==='sonder') entry.ziel='sonder';
       if(p.voll && p.anteil && +p.anteil<100){ entry.voll=Math.round(+p.voll*100)/100; entry.anteil=Math.round(+p.anteil); }
-      if(vorhanden.has(key(entry))){ skip++; nextId--; return; }
-      eintraege.push(entry); vorhanden.add(key(entry)); neu++;
+      const da=nimm(e=>inhalt(e)===inhalt(entry)&&e.text===entry.text) || nimm(e=>inhalt(e)===inhalt(entry));
+      if(da){ da.belegnr=nr; skip++; return; }                       // Nummer nachziehen, Rest bleibt wie er ist
+      rest.push(entry);
+    });
+    rest.forEach(entry=>{
+      // Gleiche Nummer und gleicher Text, nur Datum/Betrag anders: von Hand geändert oder neue Regel.
+      // Nicht überschreiben und nicht doppelt buchen, sondern melden.
+      if(nimm(e=>String(e.belegnr)===entry.belegnr&&e.text===entry.text&&(e.ziel||'selbst')===(entry.ziel||'selbst'))){ anders++; return; }
+      eintraege.push(entry); neu++;
     });
     saveEA(); populateYearOptions(); renderEA();
     if(document.getElementById('tab-jahres').classList.contains('active')) renderJahres();
     if(document.getElementById('tab-angestellt').classList.contains('active')) renderAngestellt();
     const u=document.getElementById('belege-undo');
     if(u) u.innerHTML = neu ? '<a onclick="belegeImportUndo()" style="color:var(--accent);cursor:pointer;text-decoration:underline;font-size:12px;">Letzten Beleg-Import rückgängig</a>' : '';
-    if(skip||fehler) toast(neu+' neu'+(skip?(' · '+skip+' schon vorhanden'):'')+(fehler?(' · '+fehler+' fehlerhaft'):''), fehler>0);
+    if(skip||fehler||anders) toast(neu+' neu'+(skip?(' · '+skip+' schon vorhanden'):'')+(anders?(' · '+anders+' mit anderem Betrag/Datum, nicht geändert'):'')+(fehler?(' · '+fehler+' fehlerhaft'):''), fehler>0||anders>0);
     return neu;
 }
 function belegeImportUndo(){
@@ -2668,11 +2685,11 @@ function rechnungenImportUndo(){
   const u=document.getElementById('offen-undo'); if(u) u.innerHTML='';
   toast('Import rückgängig gemacht');
 }
-function offenBuchen(nr, iso){
+function offenBuchen(nr, iso, konto){
   const o=offene.find(x=>String(x.nr)===String(nr)); if(!o) return;
-  if(!iso){ toast('Bitte Kontoeingangs-Datum wählen',true); return; }
+  if(!iso){ toast('Bitte Datum des Zahlungseingangs wählen',true); return; }
   if(eintraege.some(e=>String(e.belegnr)===String(nr))){ if(!confirm('Belegnummer '+nr+' ist schon gebucht. Trotzdem?')) return; }
-  eintraege.push({id:nextId++, typ:'ein', konto:'B', datum:iso, betrag:o.betrag, kategorie:'Gage', text:rechnungKurz(o), belegnr:String(nr)});
+  eintraege.push({id:nextId++, typ:'ein', konto:(konto==='K'?'K':'B'), datum:iso, betrag:o.betrag, kategorie:'Gage', text:rechnungKurz(o), belegnr:String(nr)});
   saveEA();
   offene=offene.filter(x=>String(x.nr)!==String(nr)); saveOffen();
   populateYearOptions(); renderEA(); renderOffen();
