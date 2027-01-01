@@ -2,7 +2,8 @@
 """
 EIN Befehl für den ganzen Steuer-Durchlauf. Zum direkten Dransitzen gedacht:
 läuft interaktiv im Terminal, öffnet am Ende selbst die nächsten Fenster.
-Einfacher per Doppelklick: "Steuer vorbereiten.command" in _Steuer_Finanzen.
+Normalerweise ruft ihn der Starter auf: „STEUER.command“ in _Steuer_Finanzen (steuer_start.py).
+Der führt auch durch die nächsten Schritte; dann öffnet dieses Skript selbst keine Fenster.
 
     python3 steuer_vorbereiten.py            # fragt nach dem Jahr (im Januar: Vorschlag Vorjahr)
     python3 steuer_vorbereiten.py 2026       # ganzes Jahr bzw. laufendes Jahr bis heute
@@ -39,18 +40,20 @@ if not _STICHTAG and int(JAHR) < _HEUTE.year:
 BASIS = jahresordner(KAEUFE, JAHR)
 JAHRES_ORDNER = jahresordner(STEUER_FINANZEN, JAHR)
 IMP = os.path.join(JAHRES_ORDNER, "_Import")
-ZUORDNUNG_DATEI = os.path.join(STEUER_FINANZEN, "zuordnung.txt")
+ZUORDNUNG_DATEI = os.path.join(STEUER_FINANZEN, "_Regeln", "zuordnung.txt")
 # Liegt in skripte/, also eine Ebene höher bis zum steuer-tool-Ordner, zwei bis Claude/.
 STEUER_TOOL = os.path.join(HIER, '..', 'steuer-tool.html')
 GENERATOR_TOOL = os.path.join(GENERATOR, 'xrechnung_generator.html')
 os.makedirs(BASIS, exist_ok=True)
+VOM_STARTER = bool(os.environ.get('STEUER_STARTER'))
 
-print("═" * 60)
-print(f" STEUERJAHR {JAHR} — vorher kurz checken:")
-print(f"  • Aktueller Kontoauszug liegt in {JAHRES_ORDNER}/Kontoauszüge {JAHR}/ ?")
-print(f"  • Neue Belege liegen in Rechnungen-Eingang auf dem Schreibtisch (bzw. schon in {BASIS})?")
-print(" Falls nein: erst erledigen. Sonst läuft's jetzt einfach durch.")
-print("═" * 60)
+if not VOM_STARTER:
+    print("═" * 60)
+    print(f" STEUERJAHR {JAHR} — vorher kurz checken:")
+    print(f"  • Aktueller Kontoauszug liegt in {JAHRES_ORDNER}/Kontoauszüge {JAHR}/ ?")
+    print(f"  • Neue Belege liegen in Rechnungen-Eingang auf dem Schreibtisch (bzw. schon in {BASIS})?")
+    print(" Falls nein: erst erledigen. Sonst läuft's jetzt einfach durch.")
+    print("═" * 60)
 
 
 def lauf(skript, titel):
@@ -105,6 +108,9 @@ a = lauf('belege_uebersicht.py', 'Belege auswerten')
 lauf('belege_stempeln_alle.py', 'Belege stempeln')
 c = lauf('import_vorbereiten.py', 'Import vorbereiten')
 
+if VOM_STARTER:
+    sys.exit(0)                          # was jetzt dran ist, sagt der Starter
+
 # ---- Fazit: EINE klare nächste Aktion, keine Optionen -----------------------
 print("\n" + "═" * 60)
 offen = 0
@@ -120,7 +126,7 @@ if m2:
     tage_rechnungen = int(m2.group(1))
 
 pruefliste = glob.glob(os.path.join(BASIS, "Beleg-Pruefliste-*.csv"))
-pruefliste = pruefliste[0] if pruefliste else None
+pruefliste = max(pruefliste, key=os.path.getmtime) if pruefliste else None   # H1 und H2 liegen nebeneinander
 
 if offen:
     print(f"⚠️  NÄCHSTER SCHRITT: {offen} Beleg(e) prüfen")

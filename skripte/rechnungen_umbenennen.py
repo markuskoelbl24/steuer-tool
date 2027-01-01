@@ -78,7 +78,7 @@ ANZEIGENAME = {'thomann': 'Musikequipment'}
 
 # Neue Wiederkehrer (Abos, regelmäßige Händler) selbst eintragen, ohne dieses
 # Skript anzufassen — Format im Dateikopf. Ergänzt HAENDLER/ANZEIGENAME oben.
-HAENDLER_ERKENNUNG_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/haendler_erkennung.txt"
+HAENDLER_ERKENNUNG_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/_Regeln/haendler_erkennung.txt"
 
 
 def norm(s):

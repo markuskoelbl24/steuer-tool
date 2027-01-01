@@ -6,6 +6,7 @@ import os
 BUERO = "/Users/_Markus/_Büro"
 KAEUFE = os.path.join(BUERO, "_Rechnungen", "_Käufe")
 STEUER_FINANZEN = os.path.join(BUERO, "_Steuer_Finanzen")
+REGELN = STEUER_FINANZEN + '/_Regeln'          # zuordnung, sonderfaelle, haendler_erkennung, unterlagen (.txt)
 # Der Rechnungsgenerator liegt seit 15.12.2026 bei den Rechnungen, nicht mehr im Claude-Ordner.
 GENERATOR = os.path.join(BUERO, "_Rechnungen", "xrechnung-generator")
 

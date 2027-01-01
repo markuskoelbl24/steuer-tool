@@ -49,7 +49,7 @@ KONTO  = _finde_konto()
 # Alles hier sind echte Beträge, die die Buchung direkt beeinflussen — Datei liegt
 # bewusst in _Steuer_Finanzen (privat), NICHT im öffentlichen steuer-tool-Repo.
 # Format je Zeile: TYP | Feld | Feld | ... (siehe Kopf der Datei selbst).
-SONDERFAELLE_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/sonderfaelle.txt"
+SONDERFAELLE_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/_Regeln/sonderfaelle.txt"
 
 
 # Teilbetrag für GENAU EINEN Beleg (Datum + Händler): nur einzelne Artikel der Rechnung
@@ -80,12 +80,12 @@ def _lies_sonderfaelle():
             if rech is None or gut is None or gut <= 0 or gut > rech:
                 print(f"  ! sonderfaelle.txt: Beträge unplausibel: {zeile}")
                 continue
-            gutscheine.append(dict(datum=d, tok=norm(teile[2]), rechnung=rech, gutschein=gut,
+            gutscheine.append(dict(datum=d, tok=token(teile[2]), rechnung=rech, gutschein=gut,
                                     notiz=(teile[5] if len(teile) > 5 else ''), benutzt=False))
         elif typ == 'TEILBETRAG':
             try:
                 d = datetime.date(*map(int, teile[1].split('-')))
-                TEILBETRAG[(d, norm(teile[2]))] = (float(teile[3].replace('.', '').replace(',', '.')),
+                TEILBETRAG[(d, token(teile[2]))] = (float(teile[3].replace('.', '').replace(',', '.')),
                                                    teile[4] if len(teile) > 4 else '')
             except Exception:
                 print(f"  ! sonderfaelle.txt: TEILBETRAG-Zeile unlesbar (Datum | Händler | Betrag | Notiz): {zeile}")
@@ -94,7 +94,7 @@ def _lies_sonderfaelle():
                 print(f"  ! sonderfaelle.txt: ANTEIL-Zeile übersprungen (braucht 2 Felder): {zeile}")
                 continue
             try:
-                anteil[norm(teile[1])] = int(teile[2])
+                anteil[token(teile[1])] = int(teile[2])
             except Exception:
                 print(f"  ! sonderfaelle.txt: ANTEIL-Prozentsatz unlesbar: {zeile}")
         elif typ in ('NUR_EINE_KARTE', 'FIXBETRAG'):
@@ -105,7 +105,7 @@ def _lies_sonderfaelle():
             if betrag is None:
                 print(f"  ! sonderfaelle.txt: {typ}-Betrag unlesbar: {zeile}")
                 continue
-            (nur_eine_karte if typ == 'NUR_EINE_KARTE' else fixbetrag)[norm(teile[1])] = betrag
+            (nur_eine_karte if typ == 'NUR_EINE_KARTE' else fixbetrag)[token(teile[1])] = betrag
         else:
             print(f"  ! sonderfaelle.txt: unbekannter Zeilentyp '{teile[0]}': {zeile}")
     return gutscheine, anteil, nur_eine_karte, fixbetrag
@@ -115,7 +115,7 @@ def _lies_sonderfaelle():
 # Start neu, auf heute oder das übergebene Datum). Läuft dieses Skript mal direkt und
 # der Wert unten ist alt: einfach auf ein aktuelles Datum setzen, oder über
 # steuer_vorbereiten.py starten, das erledigt es automatisch.
-BIS    = datetime.date(2026, 9, 19)
+BIS    = datetime.date(2026, 12, 31)
 _LABEL = "H1" if BIS.month <= 6 else "H2"
 AUSGABE = os.path.join(ORDNER, f"Beleg-Pruefliste-{JAHR}-{_LABEL}.csv")
 
@@ -130,6 +130,12 @@ def norm(s):
 # Anzeigename als erstes Dateinamens-Wort auf, wird er auf den bekannten Token zurückgeführt,
 # damit VORSCHLAG/ALIAS/etc. ganz normal weiter über den FIRMEN-Token laufen.
 ANZEIGENAME_TOKEN = {'musikequipment': 'thomann'}
+
+
+def token(name):
+    """Händler aus zuordnung.txt/sonderfaelle.txt: beide Schreibweisen gelten, „Musikequipment“
+    (steht im Dateinamen) wie „Thomann“."""
+    return ANZEIGENAME_TOKEN.get(norm(name), norm(name))
 
 
 def eur(s):
@@ -213,7 +219,7 @@ VORSCHLAG = {
 # Neue Händler selbst eintragen, ohne dieses Skript anzufassen — einfache Fälle
 # (S/A/privat + Kategorie). Für Sonderfälle mit echten Beträgen siehe sonderfaelle.txt.
 # Ergänzt/überschreibt VORSCHLAG, Python-Syntax bleibt außen vor.
-ZUORDNUNG_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/zuordnung.txt"
+ZUORDNUNG_DATEI = "/Users/_Markus/_Büro/_Steuer_Finanzen/_Regeln/zuordnung.txt"
 
 
 def _lies_zuordnung_datei():
@@ -228,7 +234,7 @@ def _lies_zuordnung_datei():
         if len(teile) < 3:
             print(f"  ! zuordnung.txt: Zeile übersprungen (braucht mind. 3 Felder): {zeile}")
             continue
-        tok = norm(teile[0])
+        tok = token(teile[0])
         ziel_roh = teile[1].strip().lower()
         if ziel_roh not in ('s', 'a', 'privat'):
             print(f"  ! zuordnung.txt: Ziel unklar (S/A/privat erwartet): {zeile}")
@@ -332,13 +338,16 @@ GUTSCHEIN_WORT = r'gutschein|gutscheincode|wertgutschein|geschenkgutschein|vouch
 def gutschein_im_pdf(txt):
     """Summe erkennbarer Gutschein-Abzüge. Nur ein HINWEIS: gebucht wird
     ausschliesslich, was in sonderfaelle.txt steht — geraten wird hier nichts.
-    Verlangt ein Minuszeichen, sonst schlagen Werbezeilen an."""
+    Verlangt ein Minuszeichen ODER eine Zeile, die nur aus „Gutschein 40,00 EUR“ besteht (so
+    listet Thomann ihn als Zahlungsart) — sonst schlagen Werbezeilen an."""
     summe = 0.0
     for line in (txt or '').splitlines():
         low = line.lower()
         if not re.search(GUTSCHEIN_WORT, low):
             continue
         werte = [geld(x) for x in re.findall(r'-\s*' + GELD, line)]
+        if not werte and re.fullmatch(r'\s*(?:' + GUTSCHEIN_WORT + r')\s*:?\s*' + GELD + r'\s*(?:eur|€)?\s*', line, re.I):
+            werte = [geld(x) for x in re.findall(GELD, line)]
         werte = [v for v in werte if v]
         if werte:
             summe += max(werte)
