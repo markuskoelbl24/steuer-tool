@@ -54,7 +54,7 @@ def de(d):
 def oeffnen(*pfade):
     for p in pfade:
         if os.path.exists(p):
-            subprocess.run(['open', p])
+            subprocess.run(['open', os.path.realpath(p)])
         else:
             print(f"  Nicht gefunden: {p}")
 
@@ -660,6 +660,18 @@ def p_eingang(jahr):
                   f'direkt in {os.path.relpath(jahresordner(KAEUFE, jahr), BUERO)} legen.'], f'auf {HEUTE.year} umstellen', tun)
 
 
+def beschriften(jahr):
+    """Nur die neuen PDFs benennen: Vorschau, Rückfrage, dann umbenennen."""
+    befehl = [sys.executable, os.path.join(HIER, 'rechnungen_umbenennen.py'), str(jahr)]
+    print('\n  Ich lese die neuen Rechnungen …\n', flush=True)
+    aus = subprocess.run(befehl, capture_output=True, text=True)
+    print(aus.stdout + aus.stderr)
+    if 'würden umbenannt' in aus.stdout and not re.search(r'^0 Datei', aus.stdout, re.M):
+        if frage('  So umbenennen? [J/n] ') in ('', 'j', 'ja', 'y'):
+            subprocess.call(befehl + ['--los'])
+    frage('\n  Weiter mit Enter ')
+
+
 # ---- Ablauf ------------------------------------------------------------------
 def uebersicht(jahr):
     """[(Überschrift, [Punkte])] in der Reihenfolge, in der man es erledigt."""
@@ -725,7 +737,10 @@ def main():
                 print("  Im Moment nichts zu tun. Starte mich wieder, wenn neue Bescheinigungen da sind.")
             else:
                 print(f"  ✓ {jahr} ist fertig." if jahr < HEUTE.year else "  ✓ Alles auf dem neuesten Stand.")
-        print("  [b] Belege neu auswerten  [i] IBKR neu auswerten  [Jahreszahl] anderes Jahr  [q] Ende")
+        print("\n  Oder direkt:")
+        print("  [r] Rechnungen beschriften   [b] Belege auswerten    [i] IBKR auswerten")
+        print("  [t] Steuer-Tool öffnen       [k] Steuer-Kapital öffnen")
+        print("  [Jahreszahl] anderes Jahr    [q] Ende")
         a = frage("  > ")
         if a == 'q' or (a == '' and not offen):
             break
@@ -733,6 +748,12 @@ def main():
             offen.tun()
         elif a == 'w' and offen:
             uebersprungen.add(offen.name)
+        elif a == 'r':
+            beschriften(jahr)
+        elif a == 't':
+            oeffnen(STEUER_TOOL)
+        elif a == 'k':
+            oeffnen(KAPITAL_TOOL)
         elif a == 'b':
             skript(os.path.join(HIER, 'steuer_vorbereiten.py'), str(jahr))()
         elif a == 'i':

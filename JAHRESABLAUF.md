@@ -8,7 +8,9 @@ und führt mit Enter zum nächsten Schritt. Man muss sich nichts merken.
 
 - **Downloads nicht einsortieren:** Kontoauszug, IBKR-Report, Backups, Bescheinigungen in
   „Downloads" liegen lassen. Der Starter erkennt sie und legt sie nach Rückfrage ab.
-- **Belege** in `Rechnungen-Eingang` auf dem Schreibtisch legen.
+- **Belege** in `Rechnungen-Eingang` auf dem Schreibtisch legen, Name egal.
+- **Nur eine Sache erledigen:** Buchstabe tippen, z. B. `r` Rechnungen beschriften, `t` Steuer-Tool,
+  `k` Steuer-Kapital.
 - **Woher er das weiß:** Er prüft jedes Mal die echten Dateien. Ob ein Import im Browser geklappt
   hat, sieht er am Backup danach, deshalb ist „Backup" immer der letzte Klick.
 - **Jahr:** das Vorjahr, bis dessen beide PDF-Berichte da sind, dann das laufende. Ein anderes
@@ -37,7 +39,7 @@ von Banken und Brokern, Krypto-CSV laden, Devisen-Zuordnung (§20/§23) prüfen.
 ```
 _Büro/_Steuer_Finanzen/            ← EIN Ort für alle echten Steuerunterlagen
   STEUER.command                   ← der eine Starter
-  Steuer-Tool                      ← Verknüpfung, um direkt etwas einzutragen
+  Steuer-Tool, Steuer-Kapital      ← Verknüpfungen, um direkt etwas einzutragen
   _Regeln/                         ← zuordnung, sonderfaelle, haendler_erkennung, unterlagen
   _Backup/                         ← Sicherungen beider Steuer-Tools
   _2026/Kontoauszüge 2026/         ← hier CSV ablegen
