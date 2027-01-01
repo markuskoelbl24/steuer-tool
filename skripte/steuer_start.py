@@ -338,7 +338,7 @@ def p_ordner(jahr):
 
     def tun():
         for (o, j), k in zip(soll, kaeufe):
-            for u in (f'Kontoauszüge {j}', 'IBKR', 'Scans'):
+            for u in (f'Kontoauszüge {j}', 'IBKR', 'Trade Republic', 'Bitvavo', 'Scans'):
                 os.makedirs(os.path.join(o, u), exist_ok=True)
             os.makedirs(k, exist_ok=True)
         print("  ✓ angelegt")
